@@ -299,14 +299,24 @@
     });
   });
 
-  // Trackpad with 60Hz batching + Double-tap Drag Lock
+  // Trackpad with 5-byte binary frames, zero-backlog coalescing & velocity acceleration
   const pad = document.getElementById("touchpad");
   const padWatermark = document.getElementById("padWatermark");
   const sensSlider = document.getElementById("sensSlider");
+
+  const moveBuf = new ArrayBuffer(5);
+  const moveView = new DataView(moveBuf);
+  moveView.setUint8(0, 0x01);
+
+  const scrollBuf = new ArrayBuffer(3);
+  const scrollView = new DataView(scrollBuf);
+  scrollView.setUint8(0, 0x02);
+
   let pendingDX = 0;
   let pendingDY = 0;
   let pendingScroll = 0;
-  let rafScheduled = false;
+  let lastSendTime = 0;
+  let flushTimer = null;
 
   let lastX = 0;
   let lastY = 0;
@@ -316,26 +326,55 @@
   let maxTouches = 0;
   let isDragging = false;
 
+  const MIN_SEND_INTERVAL_MS = 8; // up to ~125Hz, never queues behind Wi-Fi jitter
+
   function flushMotion() {
-    rafScheduled = false;
-    const dx = Math.round(pendingDX);
-    const dy = Math.round(pendingDY);
+    flushTimer = null;
+    if (isLocked || isShutdown || !ws || ws.readyState !== WebSocket.OPEN) {
+      pendingDX = 0;
+      pendingDY = 0;
+      pendingScroll = 0;
+      return;
+    }
+
+    // Backpressure guard: if socket still has unsent bytes, keep coalescing instead of lagging.
+    if (ws.bufferedAmount > 0) {
+      flushTimer = setTimeout(flushMotion, 6);
+      return;
+    }
+
+    const dx = Math.trunc(pendingDX);
+    const dy = Math.trunc(pendingDY);
     if (dx !== 0 || dy !== 0) {
       pendingDX -= dx;
       pendingDY -= dy;
-      send({ t: "m", dx, dy });
+      moveView.setInt16(1, Math.max(-400, Math.min(400, dx)), false);
+      moveView.setInt16(3, Math.max(-400, Math.min(400, dy)), false);
+      ws.send(moveBuf);
+      lastSendTime = performance.now();
     }
-    const sc = Math.round(pendingScroll);
+
+    const sc = Math.trunc(pendingScroll);
     if (sc !== 0) {
       pendingScroll -= sc;
-      send({ t: "s", dy: sc });
+      scrollView.setInt16(1, Math.max(-600, Math.min(600, sc)), false);
+      ws.send(scrollBuf);
+      lastSendTime = performance.now();
     }
   }
 
   function scheduleFlush() {
-    if (!rafScheduled) {
-      rafScheduled = true;
-      requestAnimationFrame(flushMotion);
+    const now = performance.now();
+    const elapsed = now - lastSendTime;
+    if (elapsed >= MIN_SEND_INTERVAL_MS && ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount === 0) {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      flushMotion();
+    } else if (!flushTimer) {
+      const delay = Math.max(4, MIN_SEND_INTERVAL_MS - elapsed);
+      flushTimer = setTimeout(flushMotion, delay);
     }
   }
 
@@ -347,6 +386,8 @@
       const now = Date.now();
       startTime = now;
       movedDist = 0;
+      pendingDX = 0;
+      pendingDY = 0;
       lastX = e.touches[0].clientX;
       lastY = e.touches[0].clientY;
 
@@ -369,10 +410,17 @@
     if (e.touches.length === 1 && maxTouches === 1) {
       const x = e.touches[0].clientX;
       const y = e.touches[0].clientY;
-      const dx = (x - lastX) * sens;
-      const dy = (y - lastY) * sens;
+      const rawDX = x - lastX;
+      const rawDY = y - lastY;
       lastX = x;
       lastY = y;
+
+      // Subtle precision-touchpad acceleration: slow = accurate, fast = snappy.
+      const dist = Math.hypot(rawDX, rawDY);
+      const accel = dist > 2 ? Math.min(2.4, 1 + (dist - 2) * 0.06) : 1;
+      const dx = rawDX * sens * accel;
+      const dy = rawDY * sens * accel;
+
       movedDist += Math.hypot(dx, dy);
       pendingDX += dx;
       pendingDY += dy;

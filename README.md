@@ -42,4 +42,4 @@ Opções disponíveis:
 
 ## Status
 
-🚀 **v0.0.7** — Logo oficial embutida no `ctrlqr.exe`, na bandeja do Windows, na janela própria do PC e no controle remoto mobile + **Wi-Fi Direct / SoftAP**, visual fosco monocromático, **Botão de Power** (congelar / encerrar em 10s), **Abrir Link no PC**, atalhos `Win+P`/`Win+D`/`Win+L` e **Drag Lock** no trackpad.
+🚀 **v0.0.8** — Trackpad otimizado com frames binários de 5 bytes, controle anti-fila (`bufferedAmount`), envio a ~125Hz e aceleração suave + Logo oficial embutida, janela própria, Bandeja do Windows, **Wi-Fi Direct / SoftAP**, **Botão de Power**, **Abrir Link** e atalhos `Win+P`/`Win+D`/`Win+L`.

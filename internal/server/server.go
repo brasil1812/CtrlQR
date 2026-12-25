@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -355,14 +356,31 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	conn.SetReadLimit(maxWSMessageBytes)
-	_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+	lastDeadline := time.Now()
+	_ = conn.SetReadDeadline(lastDeadline.Add(30 * time.Second))
 
 	for {
-		_, msg, err := conn.ReadMessage()
+		msgType, msg, err := conn.ReadMessage()
 		if err != nil {
 			return
 		}
-		_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+		if now := time.Now(); now.Sub(lastDeadline) > 5*time.Second {
+			lastDeadline = now
+			_ = conn.SetReadDeadline(now.Add(30 * time.Second))
+		}
+
+		// Zero-allocation binary fast path for high-frequency trackpad motion & scroll.
+		if msgType == websocket.BinaryMessage {
+			if len(msg) == 5 && msg[0] == 0x01 {
+				dx := clamp(int32(int16(binary.BigEndian.Uint16(msg[1:3]))), -400, 400)
+				dy := clamp(int32(int16(binary.BigEndian.Uint16(msg[3:5]))), -400, 400)
+				input.MoveMouse(dx, dy)
+			} else if len(msg) == 3 && msg[0] == 0x02 {
+				dy := clamp(int32(int16(binary.BigEndian.Uint16(msg[1:3]))), -600, 600)
+				input.ScrollMouse(dy)
+			}
+			continue
+		}
 
 		var cmd Command
 		if err := json.Unmarshal(msg, &cmd); err != nil {

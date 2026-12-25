@@ -4,6 +4,16 @@ Todas as mudanças relevantes do **CtrlQR** serão registradas neste arquivo.
 
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.0.8] - 2026-12-25
+
+### Otimizado
+- **Redução drástica de lag no Trackpad:**
+  - Protocolo binário compacto de **5 bytes** (`[0x01, dx_hi, dx_lo, dy_hi, dy_lo]`) para movimento do cursor e **3 bytes** (`[0x02, dy_hi, dy_lo]`) para scroll via WebSocket (`BinaryMessage`), eliminando parsing JSON e alocações por frame no servidor Go.
+  - **Controle de fila (Backpressure coalescing via `ws.bufferedAmount`):** se o Wi-Fi do celular oscilar, os movimentos continuam se somando em vez de empilhar dezenas de pacotes atrasados.
+  - **Envio imediato com cadência de 8ms (~125Hz):** reduz a latência de resposta em comparação à espera fixa do `requestAnimationFrame`.
+  - **Curva suave de aceleração (Precision Touchpad):** movimentos lentos continuam precisos e movimentos rápidos cruzam a tela sem esforço.
+  - Atualização de `SetReadDeadline` no servidor reduzida de 60x/s para 1x a cada 5s (menos syscalls por segundo).
+
 ## [0.0.7] - 2026-12-25
 
 ### Adicionado
