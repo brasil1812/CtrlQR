@@ -42,4 +42,4 @@ Opções disponíveis:
 
 ## Status
 
-🚀 **v0.0.9** — Auditoria completa de segurança e estabilidade aplicada: cleanup anti-stuck no Drag Lock, upgrade WS atômico, validação estrita de URLs/Origin, limite de conexões TCP, instância única no Windows, limpeza garantida de arquivos temporários e suíte de testes unitários + fuzzing.
+🚀 **v0.0.10** — Nova logo oficial "Ctrl QR" embutida no `ctrlqr.exe`, bandeja, janela do PC e controle mobile + auditoria completa de segurança/estabilidade, Wi-Fi Direct isolado, Trackpad binário 5B e Botão Power.
