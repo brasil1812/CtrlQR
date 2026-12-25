@@ -29,10 +29,12 @@ type ipState struct {
 }
 
 const (
-	rateBurst       = 40.0            // burst HTTP requests allowed per IP (for initial asset load)
-	ratePerSecond   = 15.0            // steady-state refill rate per IP
-	maxAuthFailures = 5               // bad token attempts before ban
-	banDuration     = 5 * time.Minute // temporary ban duration
+	rateBurst       = 40.0             // burst HTTP requests allowed per IP (initial asset load)
+	ratePerSecond   = 15.0             // steady-state refill rate per IP
+	maxAuthFailures = 5                // bad token attempts before ban
+	banDuration     = 5 * time.Minute  // temporary ban duration
+	maxTrackedIPs   = 256              // prevents unbounded memory growth from IP rotation
+	idleStateTTL    = 10 * time.Minute // prune inactive non-banned IP entries
 )
 
 // NewGuard creates a security guard with a fresh 128-bit cryptographic token.
@@ -68,10 +70,14 @@ func (g *Guard) ValidateToken(candidate string) bool {
 	g.mu.Lock()
 	tok := g.token
 	g.mu.Unlock()
-	if len(candidate) != len(tok) {
+	return constantTimeEqual(candidate, tok)
+}
+
+func constantTimeEqual(a, b string) bool {
+	if len(a) != len(b) {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(candidate), []byte(tok)) == 1
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
 // LockedIP returns the IP currently bound to the session (empty if unlocked).
@@ -104,7 +110,10 @@ func (g *Guard) AllowHTTP(ip string) (bool, int) {
 	defer g.mu.Unlock()
 
 	now := time.Now()
-	st := g.getOrCreateState(ip, now)
+	st := g.getOrCreateStateLocked(ip, now)
+	if st == nil {
+		return false, http.StatusTooManyRequests
+	}
 
 	if now.Before(st.bannedTo) {
 		return false, http.StatusForbidden
@@ -112,11 +121,13 @@ func (g *Guard) AllowHTTP(ip string) (bool, int) {
 
 	// Refill token bucket.
 	elapsed := now.Sub(st.lastRefill).Seconds()
-	st.tokens += elapsed * ratePerSecond
-	if st.tokens > rateBurst {
-		st.tokens = rateBurst
+	if elapsed > 0 {
+		st.tokens += elapsed * ratePerSecond
+		if st.tokens > rateBurst {
+			st.tokens = rateBurst
+		}
+		st.lastRefill = now
 	}
-	st.lastRefill = now
 
 	if st.tokens < 1.0 {
 		return false, http.StatusTooManyRequests
@@ -138,13 +149,55 @@ func (g *Guard) RecordAuthFailure(ip string) {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	now := time.Now()
-	st := g.getOrCreateState(ip, now)
+	g.recordAuthFailureLocked(ip, time.Now())
+}
+
+func (g *Guard) recordAuthFailureLocked(ip string, now time.Time) {
+	st := g.getOrCreateStateLocked(ip, now)
+	if st == nil {
+		return
+	}
 	st.failures++
 	if st.failures >= maxAuthFailures {
 		st.bannedTo = now.Add(banDuration)
 		st.failures = 0
 	}
+}
+
+// AuthenticateAndAcquireWS atomically checks the token, ban state, single-session lock,
+// and connection slot under a single mutex to eliminate upgrade race conditions.
+func (g *Guard) AuthenticateAndAcquireWS(ip, candidateToken string) (bool, int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	now := time.Now()
+	if !IsLoopback(ip) {
+		if st, ok := g.ipStates[ip]; ok && now.Before(st.bannedTo) {
+			return false, http.StatusForbidden
+		}
+	}
+
+	if !constantTimeEqual(candidateToken, g.token) {
+		if !IsLoopback(ip) {
+			g.recordAuthFailureLocked(ip, now)
+		}
+		return false, http.StatusUnauthorized
+	}
+
+	if g.activeConns >= g.maxConns {
+		return false, http.StatusServiceUnavailable
+	}
+
+	if !IsLoopback(ip) {
+		if g.lockedIP == "" {
+			g.lockedIP = ip
+		} else if g.lockedIP != ip {
+			return false, http.StatusForbidden
+		}
+	}
+
+	g.activeConns++
+	return true, http.StatusOK
 }
 
 // AcquireWS attempts to bind the single-session lock and connection slot for a WebSocket client.
@@ -175,23 +228,50 @@ func (g *Guard) ReleaseWS() {
 	}
 }
 
-func (g *Guard) getOrCreateState(ip string, now time.Time) *ipState {
-	st, ok := g.ipStates[ip]
-	if !ok {
-		st = &ipState{
-			tokens:     rateBurst,
-			lastRefill: now,
-		}
-		g.ipStates[ip] = st
+// TrackedIPCount returns the current number of entries in the rate-limit table.
+func (g *Guard) TrackedIPCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.ipStates)
+}
+
+func (g *Guard) getOrCreateStateLocked(ip string, now time.Time) *ipState {
+	if st, ok := g.ipStates[ip]; ok {
+		return st
 	}
+	if len(g.ipStates) >= maxTrackedIPs {
+		g.pruneLocked(now)
+	}
+	if len(g.ipStates) >= maxTrackedIPs {
+		return nil
+	}
+	st := &ipState{
+		tokens:     rateBurst,
+		lastRefill: now,
+	}
+	g.ipStates[ip] = st
 	return st
 }
 
-// ClientIP extracts the host IP from r.RemoteAddr.
+func (g *Guard) pruneLocked(now time.Time) {
+	for k, st := range g.ipStates {
+		if k == g.lockedIP {
+			continue
+		}
+		if now.After(st.bannedTo) && now.Sub(st.lastRefill) > idleStateTTL {
+			delete(g.ipStates, k)
+		}
+	}
+}
+
+// ClientIP extracts and normalizes the host IP from r.RemoteAddr.
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if parsed := net.ParseIP(host); parsed != nil {
+		return parsed.String()
 	}
 	return host
 }

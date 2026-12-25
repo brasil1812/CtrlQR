@@ -22,10 +22,11 @@ import (
 )
 
 const (
-	sessionCookieName = "ctrlqr_session"
-	maxWSMessageBytes = 1024 // 1 KB max payload per WebSocket message
-	maxTextChars      = 200
-	maxURLChars       = 800
+	sessionCookieName  = "ctrlqr_session"
+	maxWSMessageBytes  = 1024 // 1 KB max payload per WebSocket message
+	maxTextChars       = 200
+	maxURLChars        = 800
+	maxTCPConnsPerPort = 24 // prevents idle keep-alive TCP socket exhaustion
 )
 
 type WiFiInfo struct {
@@ -97,7 +98,8 @@ func (s *Server) ResetSession() error {
 		s.activeWS = nil
 	}
 	s.wsMu.Unlock()
-	log.Printf("[CtrlQR] Sessao resetada. Novo link: %s", s.PairURL())
+	input.ReleaseAll()
+	log.Printf("[CtrlQR] Sessao resetada e token rotacionado.")
 	return nil
 }
 
@@ -110,8 +112,8 @@ func (s *Server) triggerShutdown() {
 	}
 }
 
-func (s *Server) checkOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
+// CheckOrigin validates WebSocket Origin against the request Host (scheme http/https only).
+func CheckOrigin(origin, host string) bool {
 	if origin == "" {
 		return true
 	}
@@ -119,7 +121,17 @@ func (s *Server) checkOrigin(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	return u.Host == r.Host
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	if u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(u.Host, host)
+}
+
+func (s *Server) checkOrigin(r *http.Request) bool {
+	return CheckOrigin(r.Header.Get("Origin"), r.Host)
 }
 
 func (s *Server) HTTPServer() *http.Server {
@@ -141,7 +153,7 @@ func (s *Server) HTTPServer() *http.Server {
 	return &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 2 * time.Second,
-		IdleTimeout:       15 * time.Second,
+		IdleTimeout:       10 * time.Second,
 		MaxHeaderBytes:    4096,
 	}
 }
@@ -169,14 +181,18 @@ func (s *Server) withGuard(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (s *Server) isAuthenticated(r *http.Request) bool {
+func extractToken(r *http.Request) string {
 	if tok := r.URL.Query().Get("token"); tok != "" {
-		return s.guard.ValidateToken(tok)
+		return tok
 	}
 	if c, err := r.Cookie(sessionCookieName); err == nil {
-		return s.guard.ValidateToken(c.Value)
+		return c.Value
 	}
-	return false
+	return ""
+}
+
+func (s *Server) isAuthenticated(r *http.Request) bool {
+	return s.guard.ValidateToken(extractToken(r))
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
@@ -318,14 +334,11 @@ func (s *Server) handleAsset(name, contentType string) http.HandlerFunc {
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	ip := security.ClientIP(r)
-	if !s.isAuthenticated(r) {
-		s.guard.RecordAuthFailure(ip)
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
+	tok := extractToken(r)
 
-	if !s.guard.AcquireWS(ip) {
-		http.Error(w, "Sessao ocupada por outro dispositivo", http.StatusForbidden)
+	ok, status := s.guard.AuthenticateAndAcquireWS(ip, tok)
+	if !ok {
+		http.Error(w, http.StatusText(status), status)
 		return
 	}
 
@@ -350,6 +363,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			s.activeWS = nil
 		}
 		s.wsMu.Unlock()
+		input.ReleaseAll()
 		_ = conn.Close()
 		s.guard.ReleaseWS()
 		log.Printf("[CtrlQR] Dispositivo desconectado: %s", ip)
@@ -371,13 +385,14 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 		// Zero-allocation binary fast path for high-frequency trackpad motion & scroll.
 		if msgType == websocket.BinaryMessage {
-			if len(msg) == 5 && msg[0] == 0x01 {
-				dx := clamp(int32(int16(binary.BigEndian.Uint16(msg[1:3]))), -400, 400)
-				dy := clamp(int32(int16(binary.BigEndian.Uint16(msg[3:5]))), -400, 400)
-				input.MoveMouse(dx, dy)
-			} else if len(msg) == 3 && msg[0] == 0x02 {
-				dy := clamp(int32(int16(binary.BigEndian.Uint16(msg[1:3]))), -600, 600)
-				input.ScrollMouse(dy)
+			kind, dx, dy, valid := ParseBinaryFrame(msg)
+			if valid {
+				switch kind {
+				case 0x01:
+					input.MoveMouse(dx, dy)
+				case 0x02:
+					input.ScrollMouse(dy)
+				}
 			}
 			continue
 		}
@@ -400,6 +415,22 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			_ = conn.WriteJSON(Ack{Type: "ack", Action: ackAction})
 		}
 	}
+}
+
+// ParseBinaryFrame decodes compact binary trackpad frames without allocations.
+// 0x01 + int16(dx) + int16(dy) -> mouse move (5 bytes)
+// 0x02 + int16(dy)             -> scroll (3 bytes)
+func ParseBinaryFrame(msg []byte) (kind byte, dx, dy int32, ok bool) {
+	if len(msg) == 5 && msg[0] == 0x01 {
+		dx = clamp(int32(int16(binary.BigEndian.Uint16(msg[1:3]))), -400, 400)
+		dy = clamp(int32(int16(binary.BigEndian.Uint16(msg[3:5]))), -400, 400)
+		return 0x01, dx, dy, true
+	}
+	if len(msg) == 3 && msg[0] == 0x02 {
+		dy = clamp(int32(int16(binary.BigEndian.Uint16(msg[1:3]))), -600, 600)
+		return 0x02, 0, dy, true
+	}
+	return 0, 0, 0, false
 }
 
 func (s *Server) dispatch(cmd Command) string {
@@ -443,19 +474,49 @@ func (s *Server) dispatch(cmd Command) string {
 	}
 }
 
-func openSafeURL(raw string) bool {
+// ValidateSafeURL strictly validates a user-supplied URL to prevent argument splitting
+// or dangerous URI schemes (javascript:, file:, ms-msdt:, etc.).
+func ValidateSafeURL(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > maxURLChars {
-		return false
+		return "", false
 	}
-	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
+	// Reject control characters, whitespace, quotes, backticks, and backslashes.
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if c <= 0x20 || c == 0x7f || c == '"' || c == '\'' || c == '`' || c == '\\' {
+			return "", false
+		}
+	}
+	// If the string already specifies another scheme (e.g. "javascript:", "file:", "ms-msdt:"),
+	// do not prepend https:// — let url.Parse reject it.
+	if !strings.Contains(raw, "://") {
+		if idx := strings.IndexByte(raw, ':'); idx > 0 {
+			before := raw[:idx]
+			if !strings.ContainsAny(before, "./") {
+				return "", false
+			}
+		}
 		raw = "https://" + raw
 	}
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil {
+		return "", false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", false
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return "", false
+	}
+	return u.String(), true
+}
+
+func openSafeURL(raw string) bool {
+	safe, ok := ValidateSafeURL(raw)
+	if !ok {
 		return false
 	}
-	safe := u.String()
 	switch runtime.GOOS {
 	case "windows":
 		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", safe).Start()
@@ -534,6 +595,43 @@ func clamp(v, min, max int32) int32 {
 	return v
 }
 
+// limitListener bounds simultaneous accepted TCP connections to prevent socket exhaustion.
+type limitListener struct {
+	net.Listener
+	sem chan struct{}
+}
+
+type limitConn struct {
+	net.Conn
+	releaseOnce sync.Once
+	sem         chan struct{}
+}
+
+func (c *limitConn) Close() error {
+	err := c.Conn.Close()
+	c.releaseOnce.Do(func() {
+		<-c.sem
+	})
+	return err
+}
+
+func (l *limitListener) Accept() (net.Conn, error) {
+	l.sem <- struct{}{}
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		<-l.sem
+		return nil, err
+	}
+	return &limitConn{Conn: conn, sem: l.sem}, nil
+}
+
+func newLimitListener(ln net.Listener, max int) net.Listener {
+	return &limitListener{
+		Listener: ln,
+		sem:      make(chan struct{}, max),
+	}
+}
+
 // ListenBound opens two isolated TCP4 listeners on the same port:
 // one exclusively on targetIP (e.g., Wi-Fi Direct 192.168.137.1) and one on 127.0.0.1 for /setup.
 // Never binds 0.0.0.0, keeping public/other Wi-Fi interfaces completely unreachable.
@@ -543,11 +641,11 @@ func ListenBound(targetIP string, port int) ([]net.Listener, int, error) {
 		return nil, 0, err
 	}
 	actualPort := lnTarget.Addr().(*net.TCPAddr).Port
-	listeners := []net.Listener{lnTarget}
+	listeners := []net.Listener{newLimitListener(lnTarget, maxTCPConnsPerPort)}
 
 	if targetIP != "127.0.0.1" {
 		if lnLocal, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", actualPort)); err == nil {
-			listeners = append(listeners, lnLocal)
+			listeners = append(listeners, newLimitListener(lnLocal, maxTCPConnsPerPort))
 		}
 	}
 	return listeners, actualPort, nil

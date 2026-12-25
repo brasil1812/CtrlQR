@@ -14,14 +14,16 @@ import (
 
 	"github.com/brasil1812/CtrlQR/internal/appwin"
 	"github.com/brasil1812/CtrlQR/internal/hotspot"
+	"github.com/brasil1812/CtrlQR/internal/input"
 	"github.com/brasil1812/CtrlQR/internal/netutil"
 	"github.com/brasil1812/CtrlQR/internal/security"
 	"github.com/brasil1812/CtrlQR/internal/server"
+	"github.com/brasil1812/CtrlQR/internal/singleinstance"
 	"github.com/brasil1812/CtrlQR/internal/tray"
 	"github.com/brasil1812/CtrlQR/web"
 )
 
-const version = "0.0.8"
+const version = "0.0.9"
 
 func main() {
 	portFlag := flag.Int("port", 0, "Porta TCP (0 = porta aleatoria)")
@@ -29,6 +31,13 @@ func main() {
 	noWindow := flag.Bool("no-window", false, "Iniciar apenas na bandeja sem abrir a janela inicial")
 	noTray := flag.Bool("no-tray", false, "Desativar icone na bandeja do sistema")
 	flag.Parse()
+
+	// Prevent duplicate instances from colliding on Wi-Fi Direct and tray icons.
+	instLock, ok := singleinstance.Acquire(`Local\CtrlQR_SingleInstance_Mutex`)
+	if !ok {
+		return
+	}
+	defer instLock.Release()
 
 	guard, err := security.NewGuard(5)
 	if err != nil {
@@ -114,6 +123,7 @@ func main() {
 	case <-stopCh:
 	}
 
+	input.ReleaseAll()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)

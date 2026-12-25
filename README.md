@@ -42,4 +42,4 @@ Opções disponíveis:
 
 ## Status
 
-🚀 **v0.0.8** — Trackpad otimizado com frames binários de 5 bytes, controle anti-fila (`bufferedAmount`), envio a ~125Hz e aceleração suave + Logo oficial embutida, janela própria, Bandeja do Windows, **Wi-Fi Direct / SoftAP**, **Botão de Power**, **Abrir Link** e atalhos `Win+P`/`Win+D`/`Win+L`.
+🚀 **v0.0.9** — Auditoria completa de segurança e estabilidade aplicada: cleanup anti-stuck no Drag Lock, upgrade WS atômico, validação estrita de URLs/Origin, limite de conexões TCP, instância única no Windows, limpeza garantida de arquivos temporários e suíte de testes unitários + fuzzing.

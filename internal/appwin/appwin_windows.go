@@ -7,8 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // Window manages a standalone chromeless desktop window for CtrlQR's local panel.
@@ -21,6 +23,7 @@ type Window struct {
 
 // New creates a standalone app window controller for the given local URL.
 func New(url string) *Window {
+	pruneStaleProfiles()
 	profileDir := filepath.Join(os.TempDir(), fmt.Sprintf("ctrlqr-win-%d", os.Getpid()))
 	return &Window{
 		url:        url,
@@ -58,7 +61,8 @@ func (w *Window) Open() {
 	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 }
 
-// Cleanup removes the temporary isolated profile directory on app exit.
+// Cleanup removes the temporary isolated profile directory on app exit,
+// retrying briefly while Edge/Chrome releases file locks.
 func (w *Window) Cleanup() {
 	if w == nil {
 		return
@@ -66,8 +70,35 @@ func (w *Window) Cleanup() {
 	w.mu.Lock()
 	profile := w.profileDir
 	w.mu.Unlock()
-	if profile != "" {
-		_ = os.RemoveAll(profile)
+	if profile == "" {
+		return
+	}
+	for i := 0; i < 6; i++ {
+		if err := os.RemoveAll(profile); err == nil {
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// pruneStaleProfiles removes leftover temp directories/icons from previous crashed runs.
+func pruneStaleProfiles() {
+	tmp := os.TempDir()
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-1 * time.Hour)
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, "ctrlqr-win-") && !strings.HasPrefix(name, "ctrlqr-tray-") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || info.ModTime().After(cutoff) {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(tmp, name))
 	}
 }
 

@@ -1,8 +1,9 @@
-//go:build windows
+//go:build windows && amd64
 
 package input
 
 import (
+	"sync"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -12,6 +13,9 @@ var (
 	user32              = syscall.NewLazyDLL("user32.dll")
 	procSendInput       = user32.NewProc("SendInput")
 	procLockWorkStation = user32.NewProc("LockWorkStation")
+
+	heldMu      sync.Mutex
+	heldButtons = map[string]bool{}
 )
 
 const (
@@ -94,6 +98,14 @@ type keyInputUnion struct {
 	_     [8]byte // pad to 40 bytes to match sizeof(INPUT) on amd64
 }
 
+// Compile-time assertions guaranteeing exact 40-byte Win32 INPUT struct size on amd64.
+var (
+	_ [40 - unsafe.Sizeof(inputUnion{})]byte
+	_ [unsafe.Sizeof(inputUnion{}) - 40]byte
+	_ [40 - unsafe.Sizeof(keyInputUnion{})]byte
+	_ [unsafe.Sizeof(keyInputUnion{}) - 40]byte
+)
+
 func sendMouse(mi mouseInput) {
 	in := inputUnion{
 		itype: inputMouse,
@@ -131,26 +143,73 @@ func MoveMouse(dx, dy int32) {
 
 // MouseDown presses and holds a mouse button ("left", "right", "middle").
 func MouseDown(button string) {
+	var flag uint32
 	switch button {
 	case "left":
-		sendMouse(mouseInput{dwFlags: mouseEventfLeftDown})
+		flag = mouseEventfLeftDown
 	case "right":
-		sendMouse(mouseInput{dwFlags: mouseEventfRightDown})
+		flag = mouseEventfRightDown
 	case "middle":
-		sendMouse(mouseInput{dwFlags: mouseEventfMiddleDown})
+		flag = mouseEventfMiddleDown
+	default:
+		return
 	}
+	heldMu.Lock()
+	heldButtons[button] = true
+	heldMu.Unlock()
+	sendMouse(mouseInput{dwFlags: flag})
 }
 
 // MouseUp releases a held mouse button ("left", "right", "middle").
 func MouseUp(button string) {
+	var flag uint32
 	switch button {
 	case "left":
-		sendMouse(mouseInput{dwFlags: mouseEventfLeftUp})
+		flag = mouseEventfLeftUp
 	case "right":
-		sendMouse(mouseInput{dwFlags: mouseEventfRightUp})
+		flag = mouseEventfRightUp
 	case "middle":
-		sendMouse(mouseInput{dwFlags: mouseEventfMiddleUp})
+		flag = mouseEventfMiddleUp
+	default:
+		return
 	}
+	heldMu.Lock()
+	delete(heldButtons, button)
+	heldMu.Unlock()
+	sendMouse(mouseInput{dwFlags: flag})
+}
+
+// ReleaseAll safely releases any currently held mouse buttons (prevents stuck drag on disconnect).
+func ReleaseAll() {
+	heldMu.Lock()
+	if len(heldButtons) == 0 {
+		heldMu.Unlock()
+		return
+	}
+	toRelease := make([]string, 0, len(heldButtons))
+	for b := range heldButtons {
+		toRelease = append(toRelease, b)
+		delete(heldButtons, b)
+	}
+	heldMu.Unlock()
+
+	for _, b := range toRelease {
+		switch b {
+		case "left":
+			sendMouse(mouseInput{dwFlags: mouseEventfLeftUp})
+		case "right":
+			sendMouse(mouseInput{dwFlags: mouseEventfRightUp})
+		case "middle":
+			sendMouse(mouseInput{dwFlags: mouseEventfMiddleUp})
+		}
+	}
+}
+
+// HeldButtonCount returns how many mouse buttons are currently tracked as held down.
+func HeldButtonCount() int {
+	heldMu.Lock()
+	defer heldMu.Unlock()
+	return len(heldButtons)
 }
 
 // ClickMouse performs a mouse click ("left", "right", "middle", "double").
@@ -218,7 +277,7 @@ func LockWorkStation() {
 	procLockWorkStation.Call()
 }
 
-// TypeText sends a UTF-8 string as Unicode keyboard events (layout-independent).
+// TypeText sends a UTF-8 string as Unicode keyboard events (layout-independent, including surrogate pairs).
 func TypeText(text string) {
 	if text == "" {
 		return
@@ -226,11 +285,24 @@ func TypeText(text string) {
 	units := utf16.Encode([]rune(text))
 	inputs := make([]keyInputUnion, 0, len(units)*2)
 	for _, u := range units {
+		if u == '\r' {
+			continue
+		}
 		if u == '\n' {
 			inputs = append(inputs,
 				keyInputUnion{itype: inputKeyboard, ki: keybdInput{wVk: VKReturn}},
 				keyInputUnion{itype: inputKeyboard, ki: keybdInput{wVk: VKReturn, dwFlags: keyEventfKeyUp}},
 			)
+			continue
+		}
+		if u == '\t' {
+			inputs = append(inputs,
+				keyInputUnion{itype: inputKeyboard, ki: keybdInput{wVk: VKTab}},
+				keyInputUnion{itype: inputKeyboard, ki: keybdInput{wVk: VKTab, dwFlags: keyEventfKeyUp}},
+			)
+			continue
+		}
+		if u < 0x20 {
 			continue
 		}
 		inputs = append(inputs,

@@ -4,6 +4,20 @@ Todas as mudanças relevantes do **CtrlQR** serão registradas neste arquivo.
 
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.0.9] - 2026-12-25
+
+### Corrigido e Blindado (Auditoria de Segurança, Estabilidade e QA)
+- **Prevenção de botão preso (`Drag Lock`):** `input.ReleaseAll()` rastreia e libera automaticamente qualquer botão do mouse segurado ao desconectar o WebSocket, resetar sessão, congelar o controle (`Power`), receber `touchcancel` ou encerrar o app.
+- **Upgrade WebSocket atômico:** `Guard.AuthenticateAndAcquireWS` valida token, banimento, trava de cliente único e limite de conexões sob um único mutex (elimina race condition no pareamento simultâneo).
+- **Validação estrita de URLs (`ValidateSafeURL`) e `Origin` (`CheckOrigin`):** rejeita caracteres de controle, espaços, aspas, crases, barras invertidas e esquemas perigosos (`javascript:`, `file:`, `ms-msdt:`); exige esquema `http`/`https` e comparação case-insensitive de `Host`.
+- **Proteção contra vazamento de memória e exaustão TCP:** limite máximo de IPs rastreados (`maxTrackedIPs = 256`) com limpeza de entradas ociosas + `limitListener` (máx. 24 conexões TCP simultâneas por listener) para barrar floods de HTTP keep-alive.
+- **Instância única no Windows (`internal/singleinstance`):** mutex nomeado (`Local\CtrlQR_SingleInstance_Mutex`) impede abrir duas instâncias em conflito no Wi-Fi Direct e na bandeja.
+- **Limpeza real de arquivos temporários (`internal/appwin`):** retry com backoff ao apagar o perfil temporário do Edge/Chrome + faxina de pastas órfãs antigas no `%TEMP%`.
+- **Alinhamento Win32 e Unicode:** asserções em tempo de compilação garantindo exatamente 40 bytes em `INPUT` (`amd64`) e filtragem de caracteres de controle em `TypeText`.
+- **Filtro LAN ampliado (`internal/netutil`):** ignora também WireGuard, NordLynx, OpenVPN, Proton, Mullvad, Radmin e adaptadores Wi-Fi Direct.
+- **Resiliência mobile (Android/iOS):** cancelamento automático de Power hold, D-Pad repeat e Drag Lock em `visibilitychange`/`blur`/`touchcancel`, clamping de `pendingDX`/`pendingDY`, `overscroll-behavior: none` e proteção `try/catch` em `navigator.vibrate`.
+- **Redação de token nos logs** + suíte de testes unitários, concorrência e fuzzing (`FuzzParseBinaryFrame`, `FuzzValidateSafeURL`).
+
 ## [0.0.8] - 2026-12-25
 
 ### Otimizado

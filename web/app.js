@@ -40,9 +40,11 @@
   }
 
   function vibrate(pattern) {
-    if (navigator.vibrate) {
-      navigator.vibrate(pattern);
-    }
+    try {
+      if (navigator.vibrate) {
+        navigator.vibrate(pattern);
+      }
+    } catch (_) {}
   }
 
   function connect() {
@@ -120,7 +122,17 @@
     if (document.visibilityState === "visible" && !isShutdown) {
       requestWakeLock();
       if (!ws || ws.readyState !== WebSocket.OPEN) connect();
+    } else {
+      cancelHold();
+      stopAllRepeats();
+      releaseDrag(true);
     }
+  });
+
+  window.addEventListener("blur", () => {
+    cancelHold();
+    stopAllRepeats();
+    releaseDrag(true);
   });
 
   // Power button: 1 short click = freeze/unfreeze | Hold 10s = shutdown PC app
@@ -130,6 +142,8 @@
     powerBtn.classList.toggle("locked", isLocked);
     lockBanner.classList.toggle("hidden", !isLocked);
     if (isLocked) {
+      stopAllRepeats();
+      releaseDrag(true);
       kbdBackdrop.classList.add("hidden");
       statusDot.className = "led locked";
       statusText.textContent = "CONGELADO";
@@ -254,6 +268,11 @@
   });
 
   // D-Pad directional buttons with hold-to-repeat support
+  const repeatStoppers = [];
+  function stopAllRepeats() {
+    repeatStoppers.forEach((fn) => fn());
+  }
+
   document.querySelectorAll("[data-repeat-key]").forEach((btn) => {
     const key = btn.dataset.repeatKey;
     let holdTimeout = null;
@@ -277,8 +296,11 @@
       btn.classList.remove("pressed");
       clearTimeout(holdTimeout);
       clearInterval(repeatInterval);
+      holdTimeout = null;
+      repeatInterval = null;
     };
 
+    repeatStoppers.push(stopRepeat);
     btn.addEventListener("pointerdown", startRepeat);
     btn.addEventListener("pointerup", stopRepeat);
     btn.addEventListener("pointercancel", stopRepeat);
@@ -325,6 +347,15 @@
   let movedDist = 0;
   let maxTouches = 0;
   let isDragging = false;
+
+  function releaseDrag(bypassLock = false) {
+    if (!isDragging) return;
+    isDragging = false;
+    pad.classList.remove("dragging");
+    padWatermark.textContent = "TRACKPAD";
+    send({ t: "mu", b: "left" }, bypassLock);
+    lastTapTime = 0;
+  }
 
   const MIN_SEND_INTERVAL_MS = 8; // up to ~125Hz, never queues behind Wi-Fi jitter
 
@@ -422,15 +453,15 @@
       const dy = rawDY * sens * accel;
 
       movedDist += Math.hypot(dx, dy);
-      pendingDX += dx;
-      pendingDY += dy;
+      pendingDX = Math.max(-400, Math.min(400, pendingDX + dx));
+      pendingDY = Math.max(-400, Math.min(400, pendingDY + dy));
       scheduleFlush();
     } else if (e.touches.length === 2 && !isDragging) {
       const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
       const dy = (midY - lastY) * 3.5;
       lastY = midY;
       movedDist += Math.abs(dy);
-      pendingScroll += dy;
+      pendingScroll = Math.max(-600, Math.min(600, pendingScroll + dy));
       scheduleFlush();
     }
   }, { passive: false });
@@ -439,11 +470,7 @@
     e.preventDefault();
     if (e.touches.length === 0) {
       if (isDragging) {
-        isDragging = false;
-        pad.classList.remove("dragging");
-        padWatermark.textContent = "TRACKPAD";
-        send({ t: "mu", b: "left" });
-        lastTapTime = 0;
+        releaseDrag(true);
       } else {
         const dt = Date.now() - startTime;
         if (dt < 230 && movedDist < 14) {
@@ -458,6 +485,11 @@
       maxTouches = 0;
     }
   }, { passive: false });
+
+  pad.addEventListener("touchcancel", () => {
+    releaseDrag(true);
+    maxTouches = 0;
+  });
 
   document.getElementById("btnLeftClick").addEventListener("click", () => {
     send({ t: "c", b: "left" });
