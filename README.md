@@ -30,8 +30,9 @@ go build -ldflags="-s -w" -o ctrlqr.exe ./cmd/ctrlqr
 ```
 
 Opções disponíveis:
+- `-lan` — força o modo mesma rede (LAN) em vez de criar a rede Wi-Fi Direct no PC.
 - `-port 8080` — define uma porta fixa (padrão: `0`, porta aleatória a cada execução).
-- `-no-browser` — não abre a janela local do QR Code no navegador.
+- `-no-browser` — não abre a janela local dos QR Codes no navegador.
 
 ## Documentação
 
@@ -40,4 +41,4 @@ Opções disponíveis:
 
 ## Status
 
-🚀 **v0.0.2** — Protótipo funcional em Go (`ctrlqr.exe`) com QR Code, Passador de Slides, Touchpad, Mídia/Teclado e segurança local. Próximo passo (`v0.0.3`): criação automática de rede Wi-Fi Direct / SoftAP no Windows.
+🚀 **v0.0.3** — Modo **Wi-Fi Direct / SoftAP** automático no Windows (sem roteador, sem mesma rede Wi-Fi e com bind exclusivo na interface isolada) + nova tela principal com **Direcional (D-Pad)**, **Trackpad** embaixo e botão dedicado para o **Passador de Slides**.

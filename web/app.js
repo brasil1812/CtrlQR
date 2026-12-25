@@ -1,5 +1,4 @@
 (() => {
-  // Remove token from address bar after cookie is set.
   if (window.location.search.includes("token=")) {
     window.history.replaceState({}, document.title, "/");
   }
@@ -7,11 +6,18 @@
   const statusDot = document.getElementById("statusDot");
   const statusText = document.getElementById("statusText");
   const wakeBtn = document.getElementById("wakeBtn");
+  const btnToggleSlides = document.getElementById("btnToggleSlides");
+  const viewHome = document.getElementById("view-home");
+  const viewSlides = document.getElementById("view-slides");
+  const btnToggleKbd = document.getElementById("btnToggleKbd");
+  const btnCloseKbd = document.getElementById("btnCloseKbd");
+  const kbdBackdrop = document.getElementById("kbdBackdrop");
 
   let ws = null;
   let reconnectTimer = null;
   let heartbeatTimer = null;
   let wakeLock = null;
+  let inSlidesMode = false;
 
   function setStatus(state, text) {
     statusDot.className = "dot " + state;
@@ -43,7 +49,6 @@
       try {
         const msg = JSON.parse(ev.data);
         if (msg.t === "ack") {
-          // Real confirmation vibration from PC execution!
           if (msg.a === "slide_next") vibrate(28);
           else if (msg.a === "slide_prev") vibrate([22, 45, 22]);
           else vibrate(14);
@@ -96,14 +101,55 @@
     }
   });
 
-  // Tabs
-  document.querySelectorAll(".tab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
-      btn.classList.add("active");
-      document.getElementById("panel-" + btn.dataset.tab).classList.add("active");
-    });
+  // Switch between Home (D-Pad + Trackpad) and Slides mode
+  btnToggleSlides.addEventListener("click", () => {
+    inSlidesMode = !inSlidesMode;
+    viewHome.classList.toggle("active", !inSlidesMode);
+    viewSlides.classList.toggle("active", inSlidesMode);
+    btnToggleSlides.textContent = inSlidesMode ? "← Controle" : "Slides";
+  });
+
+  // Quick Keyboard & Media drawer
+  btnToggleKbd.addEventListener("click", () => {
+    kbdBackdrop.classList.remove("hidden");
+    document.getElementById("textInput").focus();
+  });
+  btnCloseKbd.addEventListener("click", () => {
+    kbdBackdrop.classList.add("hidden");
+  });
+  kbdBackdrop.addEventListener("click", (e) => {
+    if (e.target === kbdBackdrop) kbdBackdrop.classList.add("hidden");
+  });
+
+  // D-Pad directional buttons with hold-to-repeat support
+  document.querySelectorAll("[data-repeat-key]").forEach((btn) => {
+    const key = btn.dataset.repeatKey;
+    let holdTimeout = null;
+    let repeatInterval = null;
+
+    const startRepeat = (e) => {
+      e.preventDefault();
+      btn.classList.add("pressed");
+      send({ t: "k", a: key });
+      clearTimeout(holdTimeout);
+      clearInterval(repeatInterval);
+      holdTimeout = setTimeout(() => {
+        repeatInterval = setInterval(() => {
+          send({ t: "k", a: key });
+        }, 95);
+      }, 360);
+    };
+
+    const stopRepeat = () => {
+      btn.classList.remove("pressed");
+      clearTimeout(holdTimeout);
+      clearInterval(repeatInterval);
+    };
+
+    btn.addEventListener("pointerdown", startRepeat);
+    btn.addEventListener("pointerup", stopRepeat);
+    btn.addEventListener("pointercancel", stopRepeat);
+    btn.addEventListener("pointerleave", stopRepeat);
   });
 
   // Slide buttons & discrete key actions
@@ -199,7 +245,7 @@
     notesDrawer.classList.toggle("hidden");
   });
 
-  // Touchpad with 60Hz requestAnimationFrame batching
+  // Trackpad with 60Hz requestAnimationFrame batching
   const pad = document.getElementById("touchpad");
   const sensSlider = document.getElementById("sensSlider");
   let pendingDX = 0;

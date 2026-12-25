@@ -4,6 +4,18 @@ Todas as mudanças relevantes do **CtrlQR** serão registradas neste arquivo.
 
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.0.3] - 2026-12-25
+
+### Adicionado
+- **Modo Wi-Fi Direct / SoftAP no Windows (`internal/hotspot`):** o `ctrlqr.exe` cria automaticamente uma rede Wi-Fi privada temporária (`CtrlQR-XXXX` + senha WPA2 aleatória) sem precisar de permissão de administrador, sem roteador e sem desconectar o PC da rede atual.
+- **Isolamento estrito de interface (`ListenBound`):** o servidor agora escuta apenas no IP da interface virtual do Wi-Fi Direct (ex: `192.168.137.1`) e em `127.0.0.1` para o painel `/setup` — nunca em `0.0.0.0`.
+- **Fluxo de 2 QR Codes no painel `/setup` e terminal:** Passo 1 (QR Code de Wi-Fi para conectar com 1 toque) e Passo 2 (QR Code do controle remoto), além da flag `-lan` para usar a rede existente como fallback.
+
+### Alterado
+- **Nova tela principal do app remoto:** agora abre direto com um **Direcional (D-Pad)** funcional (com suporte a segurar pressionado + botão central `OK` + atalhos de canto `Esc`, `Play/Pause`, `Vol-`, `Vol+`) e o **Trackpad** completo logo abaixo.
+- **Botão dedicado `Slides`** no topo para alternar instantaneamente para o modo **Passador de Slides** (e botão `← Controle` para voltar).
+- **Gaveta rápida `⌨`** no topo para acesso imediato ao teclado/ditado por voz e controles extras de mídia.
+
 ## [0.0.2] - 2026-12-25
 
 ### Adicionado

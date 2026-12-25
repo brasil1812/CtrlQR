@@ -23,6 +23,13 @@ const (
 	maxTextChars      = 200
 )
 
+type WiFiInfo struct {
+	Enabled    bool   `json:"enabled"`
+	SSID       string `json:"ssid,omitempty"`
+	Passphrase string `json:"passphrase,omitempty"`
+	QRPayload  string `json:"qrPayload,omitempty"`
+}
+
 type Command struct {
 	Type   string `json:"t"`
 	DX     int32  `json:"dx,omitempty"`
@@ -42,18 +49,20 @@ type Server struct {
 	webFS    fs.FS
 	localIP  string
 	port     int
+	wifi     WiFiInfo
 	upgrader websocket.Upgrader
 
 	wsMu     sync.Mutex
 	activeWS *websocket.Conn
 }
 
-func New(guard *security.Guard, webFS fs.FS, localIP string, port int) *Server {
+func New(guard *security.Guard, webFS fs.FS, localIP string, port int, wifi WiFiInfo) *Server {
 	s := &Server{
 		guard:   guard,
 		webFS:   webFS,
 		localIP: localIP,
 		port:    port,
+		wifi:    wifi,
 	}
 	s.upgrader = websocket.Upgrader{
 		ReadBufferSize:  1024,
@@ -88,6 +97,7 @@ func (s *Server) HTTPServer() *http.Server {
 	mux.HandleFunc("/setup", s.onlyLoopback(s.handleSetup))
 	mux.HandleFunc("/api/status", s.onlyLoopback(s.handleStatus))
 	mux.HandleFunc("/api/qr.png", s.onlyLoopback(s.handleQRPNG))
+	mux.HandleFunc("/api/wifi-qr.png", s.onlyLoopback(s.handleWiFiQRPNG))
 	mux.HandleFunc("/api/reset", s.onlyLoopback(s.handleReset))
 
 	mux.HandleFunc("/ws", s.withGuard(s.handleWS))
@@ -158,6 +168,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"port":      s.port,
 		"connected": connected,
 		"lockedIP":  s.guard.LockedIP(),
+		"wifi":      s.wifi,
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -166,6 +177,21 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleQRPNG(w http.ResponseWriter, r *http.Request) {
 	png, err := qrcode.Encode(s.PairURL(), qrcode.Medium, 320)
+	if err != nil {
+		http.Error(w, "QR error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(png)
+}
+
+func (s *Server) handleWiFiQRPNG(w http.ResponseWriter, r *http.Request) {
+	if !s.wifi.Enabled || s.wifi.QRPayload == "" {
+		http.NotFound(w, r)
+		return
+	}
+	png, err := qrcode.Encode(s.wifi.QRPayload, qrcode.Medium, 320)
 	if err != nil {
 		http.Error(w, "QR error", http.StatusInternalServerError)
 		return
@@ -261,7 +287,6 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Replace any stale socket from the same authorized device.
 	s.wsMu.Lock()
 	if s.activeWS != nil {
 		_ = s.activeWS.Close()
@@ -309,7 +334,6 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) dispatch(cmd Command) string {
 	switch cmd.Type {
 	case "m":
-		// Clamp deltas to avoid runaway jumps from malformed packets.
 		dx := clamp(cmd.DX, -400, 400)
 		dy := clamp(cmd.DY, -400, 400)
 		input.MoveMouse(dx, dy)
@@ -375,9 +399,11 @@ func executeAction(action string) bool {
 	case "alt_tab":
 		input.KeyCombo(input.VKMenu, input.VKTab)
 
-	// Keyboard helpers
+	// D-Pad & Keyboard
 	case "enter":
 		input.KeyTap(input.VKReturn)
+	case "esc":
+		input.KeyTap(input.VKEscape)
 	case "backspace":
 		input.KeyTap(input.VKBack)
 	case "space":
@@ -406,13 +432,21 @@ func clamp(v, min, max int32) int32 {
 	return v
 }
 
-// Listen opens a TCP listener on the requested port (0 = random ephemeral port).
-func Listen(port int) (net.Listener, int, error) {
-	addr := fmt.Sprintf(":%d", port)
-	ln, err := net.Listen("tcp4", addr)
+// ListenBound opens two isolated TCP4 listeners on the same port:
+// one exclusively on targetIP (e.g., Wi-Fi Direct 192.168.137.1) and one on 127.0.0.1 for /setup.
+// Never binds 0.0.0.0, keeping public/other Wi-Fi interfaces completely unreachable.
+func ListenBound(targetIP string, port int) ([]net.Listener, int, error) {
+	lnTarget, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", targetIP, port))
 	if err != nil {
 		return nil, 0, err
 	}
-	actualPort := ln.Addr().(*net.TCPAddr).Port
-	return ln, actualPort, nil
+	actualPort := lnTarget.Addr().(*net.TCPAddr).Port
+	listeners := []net.Listener{lnTarget}
+
+	if targetIP != "127.0.0.1" {
+		if lnLocal, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", actualPort)); err == nil {
+			listeners = append(listeners, lnLocal)
+		}
+	}
+	return listeners, actualPort, nil
 }
