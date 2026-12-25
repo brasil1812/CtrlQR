@@ -19,6 +19,20 @@ O **CtrlQR** é um aplicativo portátil que você executa no computador sem prec
   - **Mídia / Sofá:** play/pause, volume, mudo, avançar/voltar e tela cheia.
   - **Teclado:** digitação e ditado por voz direto pelo teclado nativo do celular.
 
+## Como compilar e executar (Windows)
+
+```powershell
+# Compilar o executável portátil único (sem CGO)
+go build -ldflags="-s -w" -o ctrlqr.exe ./cmd/ctrlqr
+
+# Executar (gera QR Code no terminal e abre o painel local no navegador)
+.\ctrlqr.exe
+```
+
+Opções disponíveis:
+- `-port 8080` — define uma porta fixa (padrão: `0`, porta aleatória a cada execução).
+- `-no-browser` — não abre a janela local do QR Code no navegador.
+
 ## Documentação
 
 - [IDEA.md](IDEA.md) — Especificação inicial de arquitetura, conectividade e segurança.
@@ -26,4 +40,4 @@ O **CtrlQR** é um aplicativo portátil que você executa no computador sem prec
 
 ## Status
 
-🚧 **v0.0.1** — Definição de conceito, arquitetura e inicialização do repositório.
+🚀 **v0.0.2** — Protótipo funcional em Go (`ctrlqr.exe`) com QR Code, Passador de Slides, Touchpad, Mídia/Teclado e segurança local. Próximo passo (`v0.0.3`): criação automática de rede Wi-Fi Direct / SoftAP no Windows.

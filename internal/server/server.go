@@ -1,0 +1,418 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"sync"
+	"time"
+
+	"github.com/brasil1812/CtrlQR/internal/input"
+	"github.com/brasil1812/CtrlQR/internal/security"
+	"github.com/gorilla/websocket"
+	qrcode "github.com/skip2/go-qrcode"
+)
+
+const (
+	sessionCookieName = "ctrlqr_session"
+	maxWSMessageBytes = 1024 // 1 KB max payload per WebSocket message
+	maxTextChars      = 200
+)
+
+type Command struct {
+	Type   string `json:"t"`
+	DX     int32  `json:"dx,omitempty"`
+	DY     int32  `json:"dy,omitempty"`
+	Button string `json:"b,omitempty"`
+	Action string `json:"a,omitempty"`
+	Value  string `json:"v,omitempty"`
+}
+
+type Ack struct {
+	Type   string `json:"t"`
+	Action string `json:"a,omitempty"`
+}
+
+type Server struct {
+	guard    *security.Guard
+	webFS    fs.FS
+	localIP  string
+	port     int
+	upgrader websocket.Upgrader
+
+	wsMu     sync.Mutex
+	activeWS *websocket.Conn
+}
+
+func New(guard *security.Guard, webFS fs.FS, localIP string, port int) *Server {
+	s := &Server{
+		guard:   guard,
+		webFS:   webFS,
+		localIP: localIP,
+		port:    port,
+	}
+	s.upgrader = websocket.Upgrader{
+		ReadBufferSize:  1024,
+		WriteBufferSize: 1024,
+		CheckOrigin:     s.checkOrigin,
+	}
+	return s
+}
+
+func (s *Server) PairURL() string {
+	return fmt.Sprintf("http://%s:%d/?token=%s", s.localIP, s.port, s.guard.Token())
+}
+
+func (s *Server) SetupURL() string {
+	return fmt.Sprintf("http://127.0.0.1:%d/setup", s.port)
+}
+
+func (s *Server) checkOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return u.Host == r.Host
+}
+
+func (s *Server) HTTPServer() *http.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/setup", s.onlyLoopback(s.handleSetup))
+	mux.HandleFunc("/api/status", s.onlyLoopback(s.handleStatus))
+	mux.HandleFunc("/api/qr.png", s.onlyLoopback(s.handleQRPNG))
+	mux.HandleFunc("/api/reset", s.onlyLoopback(s.handleReset))
+
+	mux.HandleFunc("/ws", s.withGuard(s.handleWS))
+	mux.HandleFunc("/style.css", s.withGuard(s.handleAsset("style.css", "text/css; charset=utf-8")))
+	mux.HandleFunc("/app.js", s.withGuard(s.handleAsset("app.js", "application/javascript; charset=utf-8")))
+	mux.HandleFunc("/", s.withGuard(s.handleIndex))
+
+	return &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 2 * time.Second,
+		IdleTimeout:       15 * time.Second,
+		MaxHeaderBytes:    4096,
+	}
+}
+
+func (s *Server) onlyLoopback(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ip := security.ClientIP(r)
+		if !security.IsLoopback(ip) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) withGuard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ip := security.ClientIP(r)
+		ok, status := s.guard.AllowHTTP(ip)
+		if !ok {
+			http.Error(w, http.StatusText(status), status)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) isAuthenticated(r *http.Request) bool {
+	if tok := r.URL.Query().Get("token"); tok != "" {
+		return s.guard.ValidateToken(tok)
+	}
+	if c, err := r.Cookie(sessionCookieName); err == nil {
+		return s.guard.ValidateToken(c.Value)
+	}
+	return false
+}
+
+func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
+	data, err := fs.ReadFile(s.webFS, "setup.html")
+	if err != nil {
+		http.Error(w, "Not found", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(data)
+}
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	s.wsMu.Lock()
+	connected := s.activeWS != nil
+	s.wsMu.Unlock()
+
+	resp := map[string]any{
+		"url":       s.PairURL(),
+		"ip":        s.localIP,
+		"port":      s.port,
+		"connected": connected,
+		"lockedIP":  s.guard.LockedIP(),
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(resp)
+}
+
+func (s *Server) handleQRPNG(w http.ResponseWriter, r *http.Request) {
+	png, err := qrcode.Encode(s.PairURL(), qrcode.Medium, 320)
+	if err != nil {
+		http.Error(w, "QR error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(png)
+}
+
+func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if _, err := s.guard.ResetSession(); err != nil {
+		http.Error(w, "Reset failed", http.StatusInternalServerError)
+		return
+	}
+	s.wsMu.Lock()
+	if s.activeWS != nil {
+		_ = s.activeWS.Close()
+		s.activeWS = nil
+	}
+	s.wsMu.Unlock()
+
+	log.Printf("[CtrlQR] Sessao resetada. Novo link: %s", s.PairURL())
+	s.handleStatus(w, r)
+}
+
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	ip := security.ClientIP(r)
+	if !s.isAuthenticated(r) {
+		s.guard.RecordAuthFailure(ip)
+		http.Error(w, "Acesso negado. Escaneie o QR Code no computador.", http.StatusUnauthorized)
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    s.guard.Token(),
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+	})
+
+	data, err := fs.ReadFile(s.webFS, "index.html")
+	if err != nil {
+		http.Error(w, "Not found", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(data)
+}
+
+func (s *Server) handleAsset(name, contentType string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.isAuthenticated(r) {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		data, err := fs.ReadFile(s.webFS, name)
+		if err != nil {
+			http.Error(w, "Not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(data)
+	}
+}
+
+func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
+	ip := security.ClientIP(r)
+	if !s.isAuthenticated(r) {
+		s.guard.RecordAuthFailure(ip)
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	if !s.guard.AcquireWS(ip) {
+		http.Error(w, "Sessao ocupada por outro dispositivo", http.StatusForbidden)
+		return
+	}
+
+	conn, err := s.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		s.guard.ReleaseWS()
+		return
+	}
+
+	// Replace any stale socket from the same authorized device.
+	s.wsMu.Lock()
+	if s.activeWS != nil {
+		_ = s.activeWS.Close()
+	}
+	s.activeWS = conn
+	s.wsMu.Unlock()
+
+	log.Printf("[CtrlQR] Dispositivo conectado: %s", ip)
+
+	defer func() {
+		s.wsMu.Lock()
+		if s.activeWS == conn {
+			s.activeWS = nil
+		}
+		s.wsMu.Unlock()
+		_ = conn.Close()
+		s.guard.ReleaseWS()
+		log.Printf("[CtrlQR] Dispositivo desconectado: %s", ip)
+	}()
+
+	conn.SetReadLimit(maxWSMessageBytes)
+	_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+
+	for {
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+
+		var cmd Command
+		if err := json.Unmarshal(msg, &cmd); err != nil {
+			continue
+		}
+
+		ackAction := s.dispatch(cmd)
+		if cmd.Type == "ping" {
+			_ = conn.WriteJSON(Ack{Type: "pong"})
+		} else if ackAction != "" {
+			_ = conn.WriteJSON(Ack{Type: "ack", Action: ackAction})
+		}
+	}
+}
+
+func (s *Server) dispatch(cmd Command) string {
+	switch cmd.Type {
+	case "m":
+		// Clamp deltas to avoid runaway jumps from malformed packets.
+		dx := clamp(cmd.DX, -400, 400)
+		dy := clamp(cmd.DY, -400, 400)
+		input.MoveMouse(dx, dy)
+		return ""
+	case "c":
+		input.ClickMouse(cmd.Button)
+		return "click_" + cmd.Button
+	case "s":
+		dy := clamp(cmd.DY, -600, 600)
+		input.ScrollMouse(dy)
+		return ""
+	case "k":
+		if executeAction(cmd.Action) {
+			return cmd.Action
+		}
+		return ""
+	case "txt":
+		if len(cmd.Value) > 0 && len([]rune(cmd.Value)) <= maxTextChars {
+			input.TypeText(cmd.Value)
+			return "txt"
+		}
+		return ""
+	default:
+		return ""
+	}
+}
+
+func executeAction(action string) bool {
+	switch action {
+	// Slides
+	case "slide_next":
+		input.KeyTap(input.VKRight)
+	case "slide_prev":
+		input.KeyTap(input.VKLeft)
+	case "slide_start":
+		input.KeyTap(input.VKF5)
+	case "slide_start_cur":
+		input.KeyCombo(input.VKShift, input.VKF5)
+	case "slide_esc":
+		input.KeyTap(input.VKEscape)
+	case "slide_black":
+		input.KeyTap(input.VKB)
+	case "slide_white":
+		input.KeyTap(input.VKW)
+	case "slide_laser":
+		input.KeyCombo(input.VKControl, input.VKL)
+
+	// Media
+	case "media_play":
+		input.KeyTap(input.VKMediaPlayPause)
+	case "vol_up":
+		input.KeyTap(input.VKVolumeUp)
+	case "vol_down":
+		input.KeyTap(input.VKVolumeDown)
+	case "vol_mute":
+		input.KeyTap(input.VKVolumeMute)
+	case "media_next":
+		input.KeyTap(input.VKMediaNextTrack)
+	case "media_prev":
+		input.KeyTap(input.VKMediaPrevTrack)
+	case "fullscreen":
+		input.KeyTap(input.VKF)
+	case "alt_tab":
+		input.KeyCombo(input.VKMenu, input.VKTab)
+
+	// Keyboard helpers
+	case "enter":
+		input.KeyTap(input.VKReturn)
+	case "backspace":
+		input.KeyTap(input.VKBack)
+	case "space":
+		input.KeyTap(input.VKSpace)
+	case "up":
+		input.KeyTap(input.VKUp)
+	case "down":
+		input.KeyTap(input.VKDown)
+	case "left":
+		input.KeyTap(input.VKLeft)
+	case "right":
+		input.KeyTap(input.VKRight)
+	default:
+		return false
+	}
+	return true
+}
+
+func clamp(v, min, max int32) int32 {
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
+}
+
+// Listen opens a TCP listener on the requested port (0 = random ephemeral port).
+func Listen(port int) (net.Listener, int, error) {
+	addr := fmt.Sprintf(":%d", port)
+	ln, err := net.Listen("tcp4", addr)
+	if err != nil {
+		return nil, 0, err
+	}
+	actualPort := ln.Addr().(*net.TCPAddr).Port
+	return ln, actualPort, nil
+}

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>CtrlQR</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" id="statusDot"></span>
+      <span class="brand-name">CtrlQR</span>
+      <span class="status-text" id="statusText">Conectando...</span>
+    </div>
+    <button class="pill-btn" id="wakeBtn" title="Manter tela ligada">Tela On</button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="slides">Slides</button>
+    <button class="tab" data-tab="touchpad">Touchpad</button>
+    <button class="tab" data-tab="media">Mídia &amp; Teclado</button>
+  </nav>
+
+  <main class="content">
+    <!-- SLIDES TAB -->
+    <section class="panel active" id="panel-slides">
+      <div class="slide-bar">
+        <div class="timer-box">
+          <span class="timer-display" id="timerDisplay">15:00</span>
+          <button class="mini-btn" id="timerToggle">Iniciar</button>
+          <button class="mini-btn" id="timerReset">Reset</button>
+          <button class="mini-btn" id="timerPreset">15m</button>
+        </div>
+        <button class="mini-btn" id="notesToggle">Notas</button>
+      </div>
+
+      <div class="notes-drawer hidden" id="notesDrawer">
+        <textarea id="notesArea" placeholder="Cole aqui seus tópicos / lembretes da apresentação..."></textarea>
+      </div>
+
+      <div class="stage-shortcuts">
+        <button class="chip-btn" data-key="slide_start">F5 Início</button>
+        <button class="chip-btn" data-key="slide_start_cur">Slide Atual</button>
+        <button class="chip-btn" data-key="slide_black">Tela Preta</button>
+        <button class="chip-btn" data-key="slide_white">Branca</button>
+        <button class="chip-btn" data-key="slide_laser">Laser</button>
+        <button class="chip-btn danger" data-key="slide_esc">Esc</button>
+      </div>
+
+      <div class="slide-controls">
+        <button class="slide-next" id="btnSlideNext">
+          <span class="slide-arrow">→</span>
+          <span class="slide-label">PRÓXIMO</span>
+        </button>
+        <button class="slide-prev" id="btnSlidePrev">
+          <span>← ANTERIOR</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- TOUCHPAD TAB -->
+    <section class="panel" id="panel-touchpad">
+      <div class="pad-header">
+        <span class="hint">1 dedo: mover / toque = clique • 2 dedos: scroll / clique dir.</span>
+        <label class="sens-wrap">
+          Vel
+          <input type="range" id="sensSlider" min="0.8" max="3.5" step="0.1" value="1.8">
+        </label>
+      </div>
+      <div class="touchpad-surface" id="touchpad">
+        <span class="pad-watermark">TOUCHPAD</span>
+      </div>
+      <div class="mouse-buttons">
+        <button class="mouse-btn" id="btnLeftClick">Clique Esquerdo</button>
+        <button class="mouse-btn" id="btnRightClick">Clique Direito</button>
+      </div>
+    </section>
+
+    <!-- MEDIA & KEYBOARD TAB -->
+    <section class="panel" id="panel-media">
+      <div class="media-grid">
+        <button class="media-btn" data-key="media_prev">⏮ Anterior</button>
+        <button class="media-btn primary" data-key="media_play">⏯ Play / Pause</button>
+        <button class="media-btn" data-key="media_next">⏭ Próxima</button>
+        <button class="media-btn" data-key="vol_down">🔉 Vol -</button>
+        <button class="media-btn" data-key="vol_mute">🔇 Mudo</button>
+        <button class="media-btn" data-key="vol_up">🔊 Vol +</button>
+        <button class="media-btn" data-key="fullscreen">⛶ Tela Cheia</button>
+        <button class="media-btn" data-key="alt_tab">⇄ Alt+Tab</button>
+        <button class="media-btn" data-key="space">␣ Espaço</button>
+      </div>
+
+      <div class="kbd-card">
+        <div class="kbd-title">Teclado / Ditado por Voz</div>
+        <form id="textForm" class="kbd-form">
+          <input type="text" id="textInput" placeholder="Digite ou dite aqui..." autocomplete="off">
+          <button type="submit" class="send-btn">Enviar</button>
+        </form>
+        <div class="kbd-actions">
+          <button class="chip-btn" data-key="backspace">⌫ Apagar</button>
+          <button class="chip-btn" data-key="enter">↵ Enter</button>
+          <button class="chip-btn" data-key="up">↑</button>
+          <button class="chip-btn" data-key="down">↓</button>
+          <button class="chip-btn" data-key="left">←</button>
+          <button class="chip-btn" data-key="right">→</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
