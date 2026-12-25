@@ -99,6 +99,15 @@ button {
   min-width: 0;
 }
 
+.brand-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
 .led {
   width: 6px;
   height: 6px;

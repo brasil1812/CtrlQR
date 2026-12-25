@@ -4,6 +4,15 @@ Todas as mudanças relevantes do **CtrlQR** serão registradas neste arquivo.
 
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.0.7] - 2026-12-25
+
+### Adicionado
+- **Logo oficial do CtrlQR (`images/Logo_CrtlQR.jpeg`):**
+  - Gerados automaticamente `web/logo.png` (256x256) e `web/icon.ico` (16/32/48/256px) com enquadramento centralizado.
+  - Ícone embutido no próprio executável `ctrlqr.exe` (`cmd/ctrlqr/rsrc_windows_amd64.syso`) para aparecer no Windows Explorer e na barra de tarefas.
+  - Ícone personalizado na **Bandeja do Windows (System Tray)** carregado via `LoadImageW`.
+  - Logo e favicon exibidos na janela própria do PC (`/setup`) e no topo do controle remoto mobile (`/`).
+
 ## [0.0.6] - 2026-12-25
 
 ### Alterado

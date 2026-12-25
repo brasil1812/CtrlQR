@@ -21,7 +21,7 @@ import (
 	"github.com/brasil1812/CtrlQR/web"
 )
 
-const version = "0.0.6"
+const version = "0.0.7"
 
 func main() {
 	portFlag := flag.Int("port", 0, "Porta TCP (0 = porta aleatoria)")
@@ -91,7 +91,7 @@ func main() {
 	var trayIcon *tray.Tray
 	if !*noTray {
 		tooltip := fmt.Sprintf("CtrlQR v%s — Controle Remoto Local", version)
-		trayIcon = tray.Start(tooltip, tray.Callbacks{
+		trayIcon = tray.Start(tooltip, web.IconICO, tray.Callbacks{
 			OnOpen: func() {
 				win.Open()
 			},

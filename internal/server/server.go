@@ -131,6 +131,8 @@ func (s *Server) HTTPServer() *http.Server {
 	mux.HandleFunc("/api/shutdown", s.onlyLoopback(s.handleShutdown))
 
 	mux.HandleFunc("/ws", s.withGuard(s.handleWS))
+	mux.HandleFunc("/logo.png", s.withGuard(s.handlePublicAsset("logo.png", "image/png")))
+	mux.HandleFunc("/favicon.ico", s.withGuard(s.handlePublicAsset("icon.ico", "image/x-icon")))
 	mux.HandleFunc("/style.css", s.withGuard(s.handleAsset("style.css", "text/css; charset=utf-8")))
 	mux.HandleFunc("/app.js", s.withGuard(s.handleAsset("app.js", "application/javascript; charset=utf-8")))
 	mux.HandleFunc("/", s.withGuard(s.handleIndex))
@@ -281,6 +283,19 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(data)
+}
+
+func (s *Server) handlePublicAsset(name, contentType string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		data, err := fs.ReadFile(s.webFS, name)
+		if err != nil {
+			http.Error(w, "Not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Write(data)
+	}
 }
 
 func (s *Server) handleAsset(name, contentType string) http.HandlerFunc {

@@ -3,6 +3,9 @@
 package tray
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"syscall"
@@ -30,6 +33,8 @@ var (
 	procGetCursorPos       = user32.NewProc("GetCursorPos")
 	procSetForegroundWin   = user32.NewProc("SetForegroundWindow")
 	procLoadIconW          = user32.NewProc("LoadIconW")
+	procLoadImageW         = user32.NewProc("LoadImageW")
+	procDestroyIcon        = user32.NewProc("DestroyIcon")
 	procShellNotifyIconW   = shell32.NewProc("Shell_NotifyIconW")
 )
 
@@ -57,6 +62,9 @@ const (
 	tpmBottomAlign = 0x0020
 
 	idiApplication = 32512
+	imageIcon      = 1
+	lrLoadFromFile = 0x0010
+	lrDefaultSize  = 0x0040
 
 	menuOpenQR = 1001
 	menuReset  = 1002
@@ -129,7 +137,7 @@ var (
 )
 
 // Start launches the Windows System Tray icon on a dedicated OS thread.
-func Start(tooltip string, cb Callbacks) *Tray {
+func Start(tooltip string, iconICO []byte, cb Callbacks) *Tray {
 	t := &Tray{
 		cb:   cb,
 		done: make(chan struct{}),
@@ -139,7 +147,7 @@ func Start(tooltip string, cb Callbacks) *Tray {
 	activeTray = t
 	activeMu.Unlock()
 
-	go t.run(tooltip)
+	go t.run(tooltip, iconICO)
 	return t
 }
 
@@ -157,7 +165,7 @@ func (t *Tray) Quit() {
 	<-t.done
 }
 
-func (t *Tray) run(tooltip string) {
+func (t *Tray) run(tooltip string, iconICO []byte) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(t.done)
@@ -190,7 +198,14 @@ func (t *Tray) run(tooltip string) {
 	t.hwnd = hwnd
 	t.mu.Unlock()
 
-	hIcon, _, _ := procLoadIconW.Call(0, idiApplication)
+	hIcon, customIcon, iconPath := loadTrayIcon(iconICO)
+	if iconPath != "" {
+		defer os.Remove(iconPath)
+	}
+	if customIcon && hIcon != 0 {
+		defer procDestroyIcon.Call(hIcon)
+	}
+
 	t.nid = notifyIconDataW{
 		cbSize:           uint32(unsafe.Sizeof(notifyIconDataW{})),
 		hWnd:             hwnd,
@@ -288,4 +303,20 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 
 	r, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
 	return r
+}
+
+func loadTrayIcon(iconICO []byte) (uintptr, bool, string) {
+	if len(iconICO) > 0 {
+		tmpPath := filepath.Join(os.TempDir(), fmt.Sprintf("ctrlqr-tray-%d.ico", os.Getpid()))
+		if err := os.WriteFile(tmpPath, iconICO, 0o600); err == nil {
+			p, _ := syscall.UTF16PtrFromString(tmpPath)
+			h, _, _ := procLoadImageW.Call(0, uintptr(unsafe.Pointer(p)), imageIcon, 0, 0, lrLoadFromFile|lrDefaultSize)
+			if h != 0 {
+				return h, true, tmpPath
+			}
+			_ = os.Remove(tmpPath)
+		}
+	}
+	h, _, _ := procLoadIconW.Call(0, idiApplication)
+	return h, false, ""
 }
