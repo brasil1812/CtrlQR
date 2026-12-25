@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CtrlQR — Pareamento Local</title>
+  <title>CtrlQR — Painel Local</title>
   <style>
     :root {
       --bg: #0a0a0b;
@@ -17,6 +17,7 @@
       --muted: #787882;
       --led-ok: #7fa889;
       --led-warn: #b39268;
+      --led-err: #a86464;
       --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
       --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
@@ -94,6 +95,7 @@
       background: var(--led-warn);
     }
     .led.ok { background: var(--led-ok); }
+    .led.off { background: var(--led-err); }
     .steps {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -175,6 +177,13 @@
       font-family: var(--mono);
       font-size: 11px;
       color: var(--muted);
+      line-height: 1.5;
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
     button {
       background: var(--key);
@@ -187,6 +196,26 @@
       cursor: pointer;
     }
     button:hover { background: #2a2a30; }
+    button.danger {
+      background: #1d1414;
+      border-color: #462828;
+      color: #d6a4a4;
+    }
+    button.danger:hover {
+      background: #2a1818;
+      border-color: var(--led-err);
+    }
+    .stopped-note {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -194,7 +223,7 @@
     <div class="header">
       <div class="title-wrap">
         <h1>CTRLQR</h1>
-        <p class="sub">Controle remoto local, offline e sem instalação no celular</p>
+        <p class="sub">Rodando silencioso na bandeja do Windows &mdash; pode fechar esta aba se quiser</p>
       </div>
       <div class="badges">
         <div class="badge" id="modeBadge">CARREGANDO</div>
@@ -205,7 +234,7 @@
       </div>
     </div>
 
-    <div class="steps">
+    <div class="steps" id="stepsGrid">
       <div class="step-card hidden" id="wifiStep">
         <div class="step-head">
           <span class="step-num">01</span>
@@ -233,7 +262,14 @@
 
     <div class="footer">
       <p class="tip">Interface isolada &middot; Trava de 1 dispositivo &middot; Token único</p>
-      <button id="resetBtn">Desconectar / Novo QR</button>
+      <div class="actions">
+        <button id="resetBtn">Desconectar / Novo QR</button>
+        <button class="danger" id="shutdownBtn">Encerrar CtrlQR</button>
+      </div>
+    </div>
+
+    <div class="stopped-note hidden" id="stoppedNote">
+      CtrlQR encerrado com segurança. Pode fechar esta aba.
     </div>
   </div>
 
@@ -248,6 +284,19 @@
     const urlBox = document.getElementById("urlBox");
     const qrImg = document.getElementById("qrImg");
     const resetBtn = document.getElementById("resetBtn");
+    const shutdownBtn = document.getElementById("shutdownBtn");
+    const stoppedNote = document.getElementById("stoppedNote");
+
+    let pollTimer = null;
+
+    function markStopped() {
+      clearInterval(pollTimer);
+      dot.className = "led off";
+      statusLabel.textContent = "Encerrado";
+      resetBtn.disabled = true;
+      shutdownBtn.disabled = true;
+      stoppedNote.classList.remove("hidden");
+    }
 
     async function refreshStatus() {
       try {
@@ -279,8 +328,7 @@
           statusLabel.textContent = "Aguardando celular";
         }
       } catch (_) {
-        dot.className = "led";
-        statusLabel.textContent = "Servidor encerrado";
+        markStopped();
       }
     }
 
@@ -290,8 +338,15 @@
       refreshStatus();
     });
 
+    shutdownBtn.addEventListener("click", async () => {
+      try {
+        await fetch("/api/shutdown", { method: "POST" });
+      } catch (_) {}
+      markStopped();
+    });
+
     refreshStatus();
-    setInterval(refreshStatus, 2000);
+    pollTimer = setInterval(refreshStatus, 2000);
   </script>
 </body>
 </html>

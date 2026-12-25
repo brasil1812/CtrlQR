@@ -3,141 +3,160 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0a0a0b">
+  <meta name="theme-color" content="#0b0b0c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>CtrlQR</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="led" id="statusDot"></span>
-      <span class="brand-name">CTRLQR</span>
-      <span class="status-text" id="statusText">CONECTANDO</span>
+  <div class="device-shell" id="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="led" id="statusDot"></span>
+        <span class="brand-name">CTRLQR</span>
+        <span class="status-text" id="statusText">CONECTANDO</span>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="btnToggleKbd" title="Teclado, Links e Atalhos" aria-label="Teclado e Atalhos">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 9.5h.01M9.5 9.5h.01M13 9.5h.01M16.5 9.5h.01M7.5 13h.01M11 13h.01M14.5 13h.01M8 16h8"/></svg>
+        </button>
+        <button class="pill-btn" id="wakeBtn" title="Manter tela ligada">ON</button>
+        <button class="power-btn" id="powerBtn" title="1 toque: congelar | Segurar 10s: encerrar PC" aria-label="Power">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M17.66 6.34a8 8 0 1 1-11.32 0"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="shutdown-bar-wrap hidden" id="shutdownBar">
+      <div class="shutdown-meta">
+        <span>SEGURE PARA ENCERRAR NO PC</span>
+        <span id="shutdownCountdown">10s</span>
+      </div>
+      <div class="shutdown-track">
+        <div class="shutdown-fill" id="shutdownFill"></div>
+      </div>
     </div>
-    <div class="top-actions">
-      <button class="mode-btn" id="btnToggleSlides">
+
+    <div class="lock-banner hidden" id="lockBanner">
+      <div class="lock-pill">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        <span>CONTROLE CONGELADO</span>
+      </div>
+    </div>
+
+    <main class="content">
+      <!-- ABA 1: CONTROLE PRINCIPAL (DIRECIONAL + TRACKPAD) -->
+      <section class="view active" id="view-home">
+        <div class="dpad-zone">
+          <button class="corner-btn tl" data-key="esc" title="Esc / Voltar">ESC</button>
+          <button class="corner-btn tr" data-key="media_play" title="Play / Pause" aria-label="Play / Pause">
+            <svg class="ico" viewBox="0 0 24 24"><polygon points="6,5 14,12 6,19" fill="currentColor" stroke="none"/><rect x="16" y="5" width="2.5" height="14" rx="0.8" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <button class="corner-btn bl" data-key="vol_down" title="Volume -" aria-label="Volume -">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 12h4.5"/></svg>
+          </button>
+          <button class="corner-btn br" data-key="vol_up" title="Volume +" aria-label="Volume +">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 12h4.5M17.75 9.75v4.5"/></svg>
+          </button>
+
+          <div class="dpad" role="group" aria-label="Direcional">
+            <button class="dpad-btn up" data-repeat-key="up" aria-label="Cima">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>
+            </button>
+            <button class="dpad-btn left" data-repeat-key="left" aria-label="Esquerda">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
+            </button>
+            <button class="dpad-btn ok" data-key="enter" aria-label="OK">OK</button>
+            <button class="dpad-btn right" data-repeat-key="right" aria-label="Direita">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+            <button class="dpad-btn down" data-repeat-key="down" aria-label="Baixo">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="pad-section">
+          <div class="pad-header">
+            <span>2 TOQUES ARRASTAR &middot; 2 DEDOS SCROLL</span>
+            <label class="sens-wrap">
+              <span>VEL</span>
+              <input type="range" id="sensSlider" min="0.8" max="3.5" step="0.1" value="1.8">
+            </label>
+          </div>
+          <div class="touchpad-surface" id="touchpad">
+            <span class="pad-watermark" id="padWatermark">TRACKPAD</span>
+          </div>
+          <div class="mouse-buttons">
+            <button class="mouse-btn" id="btnLeftClick">Esquerdo</button>
+            <button class="mouse-btn" id="btnRightClick">Direito</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ABA 2: PASSADOR DE SLIDES (APENAS PASSAR E VOLTAR) -->
+      <section class="view" id="view-slides">
+        <div class="slide-controls">
+          <button class="slide-next" id="btnSlideNext">
+            <svg class="slide-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            <span class="slide-label">PRÓXIMO</span>
+          </button>
+          <button class="slide-prev" id="btnSlidePrev">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+            <span>VOLTAR</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- BARRA DE ABAS SEPARADA NA BASE -->
+    <nav class="bottom-nav" role="tablist" aria-label="Modos">
+      <button class="nav-item active" data-view="home" role="tab" aria-selected="true">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+        <span>Controle</span>
+      </button>
+      <button class="nav-item" data-view="slides" role="tab" aria-selected="false">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8"/></svg>
-        <span id="modeBtnLabel">Slides</span>
+        <span>Slides</span>
       </button>
-      <button class="icon-btn" id="btnToggleKbd" title="Teclado e Mídia" aria-label="Teclado e Mídia">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 9.5h.01M9.5 9.5h.01M13 9.5h.01M16.5 9.5h.01M7.5 13h.01M11 13h.01M14.5 13h.01M8 16h8"/></svg>
-      </button>
-      <button class="pill-btn" id="wakeBtn" title="Manter tela ligada">ON</button>
+    </nav>
+
+    <!-- GAVETA TECLADO, LINKS & SISTEMA -->
+    <div class="drawer-backdrop hidden" id="kbdBackdrop">
+      <div class="drawer-sheet">
+        <div class="drawer-head">
+          <span>TECLADO, LINKS &amp; ATALHOS</span>
+          <button class="mini-btn" id="btnCloseKbd">Fechar</button>
+        </div>
+        <form id="textForm" class="kbd-form">
+          <input type="text" id="textInput" placeholder="Texto ou link (https://...)" autocomplete="off">
+          <button type="submit" class="send-btn">Digitar</button>
+          <button type="button" class="link-btn" id="btnOpenLink">Abrir Link</button>
+        </form>
+        <div class="kbd-actions">
+          <button class="chip-btn" data-key="backspace">Apagar</button>
+          <button class="chip-btn" data-key="enter">Enter</button>
+          <button class="chip-btn" data-key="space">Espaço</button>
+        </div>
+        <div class="kbd-actions">
+          <button class="chip-btn" data-key="win_p">Projetor (Win+P)</button>
+          <button class="chip-btn" data-key="win_d">Área Trab.</button>
+          <button class="chip-btn" data-key="win_l">Bloquear PC</button>
+        </div>
+        <div class="kbd-actions">
+          <button class="chip-btn" data-key="media_prev">Faixa Ant.</button>
+          <button class="chip-btn" data-key="media_next">Próx. Faixa</button>
+          <button class="chip-btn" data-key="vol_mute">Mudo</button>
+          <button class="chip-btn" data-key="fullscreen">Tela Cheia</button>
+          <button class="chip-btn" data-key="alt_tab">Alt+Tab</button>
+        </div>
+      </div>
     </div>
-  </header>
 
-  <main class="content">
-    <!-- TELA PRINCIPAL: DIRECIONAL + TRACKPAD -->
-    <section class="view active" id="view-home">
-      <div class="dpad-zone">
-        <button class="corner-btn tl" data-key="esc" title="Esc / Voltar">ESC</button>
-        <button class="corner-btn tr" data-key="media_play" title="Play / Pause" aria-label="Play / Pause">
-          <svg class="ico" viewBox="0 0 24 24"><polygon points="6,5 14,12 6,19" fill="currentColor" stroke="none"/><rect x="16" y="5" width="2.5" height="14" rx="0.8" fill="currentColor" stroke="none"/></svg>
-        </button>
-        <button class="corner-btn bl" data-key="vol_down" title="Volume -" aria-label="Volume -">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 12h4.5"/></svg>
-        </button>
-        <button class="corner-btn br" data-key="vol_up" title="Volume +" aria-label="Volume +">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 12h4.5M17.75 9.75v4.5"/></svg>
-        </button>
-
-        <div class="dpad" role="group" aria-label="Direcional">
-          <button class="dpad-btn up" data-repeat-key="up" aria-label="Cima">
-            <svg class="ico" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>
-          </button>
-          <button class="dpad-btn left" data-repeat-key="left" aria-label="Esquerda">
-            <svg class="ico" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
-          </button>
-          <button class="dpad-btn ok" data-key="enter" aria-label="OK">OK</button>
-          <button class="dpad-btn right" data-repeat-key="right" aria-label="Direita">
-            <svg class="ico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
-          </button>
-          <button class="dpad-btn down" data-repeat-key="down" aria-label="Baixo">
-            <svg class="ico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
-          </button>
-        </div>
-      </div>
-
-      <div class="pad-section">
-        <div class="pad-header">
-          <span class="hint">1 DEDO MOVER / CLIQUE &middot; 2 DEDOS SCROLL / DIR.</span>
-          <label class="sens-wrap">
-            <span>VEL</span>
-            <input type="range" id="sensSlider" min="0.8" max="3.5" step="0.1" value="1.8">
-          </label>
-        </div>
-        <div class="touchpad-surface" id="touchpad">
-          <span class="pad-watermark">TRACKPAD</span>
-        </div>
-        <div class="mouse-buttons">
-          <button class="mouse-btn" id="btnLeftClick">Esquerdo</button>
-          <button class="mouse-btn" id="btnRightClick">Direito</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- TELA DE SLIDES (PASSADOR DE SLIDES) -->
-    <section class="view" id="view-slides">
-      <div class="slide-bar">
-        <div class="timer-box">
-          <span class="timer-display" id="timerDisplay">15:00</span>
-          <button class="mini-btn" id="timerToggle">Iniciar</button>
-          <button class="mini-btn" id="timerReset">Reset</button>
-          <button class="mini-btn" id="timerPreset">15m</button>
-        </div>
-        <button class="mini-btn" id="notesToggle">Notas</button>
-      </div>
-
-      <div class="notes-drawer hidden" id="notesDrawer">
-        <textarea id="notesArea" placeholder="Tópicos e lembretes da apresentação..."></textarea>
-      </div>
-
-      <div class="stage-shortcuts">
-        <button class="chip-btn" data-key="slide_start">F5 Início</button>
-        <button class="chip-btn" data-key="slide_start_cur">Atual</button>
-        <button class="chip-btn" data-key="slide_black">Tela Preta</button>
-        <button class="chip-btn" data-key="slide_white">Branca</button>
-        <button class="chip-btn" data-key="slide_laser">Laser</button>
-        <button class="chip-btn" data-key="slide_esc">Esc</button>
-      </div>
-
-      <div class="slide-controls">
-        <button class="slide-next" id="btnSlideNext">
-          <svg class="slide-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-          <span class="slide-label">PRÓXIMO</span>
-        </button>
-        <button class="slide-prev" id="btnSlidePrev">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
-          <span>ANTERIOR</span>
-        </button>
-      </div>
-    </section>
-  </main>
-
-  <!-- GAVETA RÁPIDA DE TECLADO & MÍDIA -->
-  <div class="drawer-backdrop hidden" id="kbdBackdrop">
-    <div class="drawer-sheet" id="kbdSheet">
-      <div class="drawer-head">
-        <span>TECLADO &amp; MÍDIA</span>
-        <button class="mini-btn" id="btnCloseKbd">Fechar</button>
-      </div>
-      <form id="textForm" class="kbd-form">
-        <input type="text" id="textInput" placeholder="Digite ou dite aqui..." autocomplete="off">
-        <button type="submit" class="send-btn">Enviar</button>
-      </form>
-      <div class="kbd-actions">
-        <button class="chip-btn" data-key="backspace">Apagar</button>
-        <button class="chip-btn" data-key="enter">Enter</button>
-        <button class="chip-btn" data-key="space">Espaço</button>
-      </div>
-      <div class="kbd-actions">
-        <button class="chip-btn" data-key="media_prev">Faixa Ant.</button>
-        <button class="chip-btn" data-key="media_next">Próx. Faixa</button>
-        <button class="chip-btn" data-key="vol_mute">Mudo</button>
-        <button class="chip-btn" data-key="fullscreen">Tela Cheia</button>
-        <button class="chip-btn" data-key="alt_tab">Alt+Tab</button>
-      </div>
+    <div class="shutdown-screen hidden" id="shutdownScreen">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M17.66 6.34a8 8 0 1 1-11.32 0"/></svg>
+      <div class="shutdown-title">SESSÃO ENCERRADA</div>
+      <p class="shutdown-sub">O CtrlQR foi finalizado no computador e a comunicação foi cortada por completo.</p>
     </div>
   </div>
 

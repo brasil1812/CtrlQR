@@ -4,6 +4,22 @@ Todas as mudanças relevantes do **CtrlQR** serão registradas neste arquivo.
 
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.0.5] - 2026-12-25
+
+### Adicionado
+- **Botão de Power no controle remoto:**
+  - 1 toque curto congela/descongela todos os botões, trackpad e abas (`CONTROLE CONGELADO`) para evitar toques acidentais.
+  - Segurar por **10 segundos** (com barra de progresso e contagem regressiva) encerra completamente o `ctrlqr.exe` no computador e desliga o Wi-Fi Direct.
+- **Bandeja do Windows (System Tray) silenciosa (`internal/tray`):** compilado com `-H=windowsgui` (sem janela preta de terminal), rodando perto do relógio com menu nativo (*Abrir Painel / QR Code*, *Desconectar / Novo QR* e *Encerrar CtrlQR*).
+- **Controles do app embutidos no painel do navegador (`/setup`):** agora é possível desconectar/rotacionar QR e encerrar o `ctrlqr.exe` (`POST /api/shutdown`) direto pela tela local do PC.
+- **Abrir Link do celular direto no PC:** botão `Abrir Link` na gaveta de teclado com validação estrita de URLs `http://`/`https://`.
+- **Atalhos de Palco / TV na gaveta:** Projetor (`Win+P`), Área de Trabalho (`Win+D`) e Bloquear PC (`LockWorkStation` nativo via `user32.dll`).
+- **Modo Arrastar (Drag Lock) no Trackpad:** toque duplo mantendo o dedo na tela segura o botão esquerdo do mouse (`MouseDown`/`MouseUp`) para arrastar janelas ou selecionar texto.
+
+### Alterado
+- **Navegação separada na base:** barra inferior dedicada (`Controle` | `Slides`), separando claramente os modos principais das utilidades do topo.
+- **Aba `Slides` minimalista:** agora contém apenas os dois botões essenciais (**PRÓXIMO** e **VOLTAR**) em tela cheia.
+
 ## [0.0.4] - 2026-12-25
 
 ### Alterado

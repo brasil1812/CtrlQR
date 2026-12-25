@@ -9,8 +9,9 @@ import (
 )
 
 var (
-	user32        = syscall.NewLazyDLL("user32.dll")
-	procSendInput = user32.NewProc("SendInput")
+	user32              = syscall.NewLazyDLL("user32.dll")
+	procSendInput       = user32.NewProc("SendInput")
+	procLockWorkStation = user32.NewProc("LockWorkStation")
 )
 
 const (
@@ -47,9 +48,12 @@ const (
 	VKRight          uint16 = 0x27
 	VKDown           uint16 = 0x28
 	VKB              uint16 = 0x42
+	VKD              uint16 = 0x44
 	VKF              uint16 = 0x46
 	VKL              uint16 = 0x4C
+	VKP              uint16 = 0x50
 	VKW              uint16 = 0x57
+	VKLWin           uint16 = 0x5B
 	VKF5             uint16 = 0x74
 	VKVolumeMute     uint16 = 0xAD
 	VKVolumeDown     uint16 = 0xAE
@@ -125,6 +129,30 @@ func MoveMouse(dx, dy int32) {
 	})
 }
 
+// MouseDown presses and holds a mouse button ("left", "right", "middle").
+func MouseDown(button string) {
+	switch button {
+	case "left":
+		sendMouse(mouseInput{dwFlags: mouseEventfLeftDown})
+	case "right":
+		sendMouse(mouseInput{dwFlags: mouseEventfRightDown})
+	case "middle":
+		sendMouse(mouseInput{dwFlags: mouseEventfMiddleDown})
+	}
+}
+
+// MouseUp releases a held mouse button ("left", "right", "middle").
+func MouseUp(button string) {
+	switch button {
+	case "left":
+		sendMouse(mouseInput{dwFlags: mouseEventfLeftUp})
+	case "right":
+		sendMouse(mouseInput{dwFlags: mouseEventfRightUp})
+	case "middle":
+		sendMouse(mouseInput{dwFlags: mouseEventfMiddleUp})
+	}
+}
+
 // ClickMouse performs a mouse click ("left", "right", "middle", "double").
 func ClickMouse(button string) {
 	switch button {
@@ -183,6 +211,11 @@ func KeyCombo(vks ...uint16) {
 		})
 	}
 	sendKeys(inputs)
+}
+
+// LockWorkStation locks the Windows desktop natively.
+func LockWorkStation() {
+	procLockWorkStation.Call()
 }
 
 // TypeText sends a UTF-8 string as Unicode keyboard events (layout-independent).

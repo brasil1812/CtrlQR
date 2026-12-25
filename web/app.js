@@ -3,11 +3,18 @@
     window.history.replaceState({}, document.title, "/");
   }
 
+  const shell = document.getElementById("shell");
   const statusDot = document.getElementById("statusDot");
   const statusText = document.getElementById("statusText");
   const wakeBtn = document.getElementById("wakeBtn");
-  const btnToggleSlides = document.getElementById("btnToggleSlides");
-  const modeBtnLabel = document.getElementById("modeBtnLabel");
+  const powerBtn = document.getElementById("powerBtn");
+  const lockBanner = document.getElementById("lockBanner");
+  const shutdownBar = document.getElementById("shutdownBar");
+  const shutdownFill = document.getElementById("shutdownFill");
+  const shutdownCountdown = document.getElementById("shutdownCountdown");
+  const shutdownScreen = document.getElementById("shutdownScreen");
+
+  const navItems = document.querySelectorAll(".nav-item");
   const viewHome = document.getElementById("view-home");
   const viewSlides = document.getElementById("view-slides");
   const btnToggleKbd = document.getElementById("btnToggleKbd");
@@ -18,9 +25,16 @@
   let reconnectTimer = null;
   let heartbeatTimer = null;
   let wakeLock = null;
-  let inSlidesMode = false;
+  let isLocked = false;
+  let isShutdown = false;
 
   function setStatus(state, text) {
+    if (isShutdown) return;
+    if (isLocked && state === "ok") {
+      statusDot.className = "led locked";
+      statusText.textContent = "CONGELADO";
+      return;
+    }
     statusDot.className = "led " + state;
     statusText.textContent = text;
   }
@@ -32,12 +46,13 @@
   }
 
   function connect() {
+    if (isShutdown) return;
     clearTimeout(reconnectTimer);
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     ws = new WebSocket(`${proto}//${window.location.host}/ws`);
 
     ws.onopen = () => {
-      setStatus("ok", "Conectado");
+      setStatus("ok", "CONECTADO");
       clearInterval(heartbeatTimer);
       heartbeatTimer = setInterval(() => {
         if (ws && ws.readyState === WebSocket.OPEN) {
@@ -52,6 +67,8 @@
         if (msg.t === "ack") {
           if (msg.a === "slide_next") vibrate(28);
           else if (msg.a === "slide_prev") vibrate([22, 45, 22]);
+          else if (msg.a === "drag_start") vibrate(18);
+          else if (msg.a === "shutdown") vibrate([80, 60, 140]);
           else vibrate(14);
         }
       } catch (_) {}
@@ -59,7 +76,8 @@
 
     ws.onclose = () => {
       clearInterval(heartbeatTimer);
-      setStatus("err", "Reconectando...");
+      if (isShutdown) return;
+      setStatus("err", "RECONECTANDO");
       reconnectTimer = setTimeout(connect, 1500);
     };
 
@@ -68,7 +86,9 @@
     };
   }
 
-  function send(obj) {
+  function send(obj, bypassLock = false) {
+    if (isShutdown) return;
+    if (isLocked && !bypassLock) return;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(obj));
     }
@@ -87,6 +107,7 @@
   }
 
   wakeBtn.addEventListener("click", async () => {
+    if (isLocked || isShutdown) return;
     if (wakeLock) {
       await wakeLock.release();
       wakeLock = null;
@@ -96,31 +117,140 @@
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
+    if (document.visibilityState === "visible" && !isShutdown) {
       requestWakeLock();
       if (!ws || ws.readyState !== WebSocket.OPEN) connect();
     }
   });
 
-  // Switch between Home (D-Pad + Trackpad) and Slides mode
-  btnToggleSlides.addEventListener("click", () => {
-    inSlidesMode = !inSlidesMode;
-    viewHome.classList.toggle("active", !inSlidesMode);
-    viewSlides.classList.toggle("active", inSlidesMode);
-    btnToggleSlides.classList.toggle("active", inSlidesMode);
-    modeBtnLabel.textContent = inSlidesMode ? "Controle" : "Slides";
+  // Power button: 1 short click = freeze/unfreeze | Hold 10s = shutdown PC app
+  function setLocked(locked) {
+    isLocked = locked;
+    shell.classList.toggle("is-locked", isLocked);
+    powerBtn.classList.toggle("locked", isLocked);
+    lockBanner.classList.toggle("hidden", !isLocked);
+    if (isLocked) {
+      kbdBackdrop.classList.add("hidden");
+      statusDot.className = "led locked";
+      statusText.textContent = "CONGELADO";
+    } else {
+      const open = ws && ws.readyState === WebSocket.OPEN;
+      setStatus(open ? "ok" : "err", open ? "CONECTADO" : "RECONECTANDO");
+    }
+    vibrate(isLocked ? [20, 40, 20] : 24);
+  }
+
+  const HOLD_DURATION_MS = 10000;
+  const HOLD_SHOW_DELAY_MS = 350;
+  let holdStart = 0;
+  let holdRAF = null;
+  let holdTriggered = false;
+  let holdingNow = false;
+
+  function cancelHold() {
+    holdingNow = false;
+    cancelAnimationFrame(holdRAF);
+    holdRAF = null;
+    powerBtn.classList.remove("holding");
+    shutdownBar.classList.add("hidden");
+    shutdownFill.style.width = "0%";
+  }
+
+  function tickHold() {
+    if (!holdingNow) return;
+    const elapsed = performance.now() - holdStart;
+    if (elapsed >= HOLD_SHOW_DELAY_MS) {
+      powerBtn.classList.add("holding");
+      shutdownBar.classList.remove("hidden");
+      const pct = Math.min(100, (elapsed / HOLD_DURATION_MS) * 100);
+      const remSec = Math.max(0, Math.ceil((HOLD_DURATION_MS - elapsed) / 1000));
+      shutdownFill.style.width = pct.toFixed(1) + "%";
+      shutdownCountdown.textContent = remSec + "s";
+    }
+    if (elapsed >= HOLD_DURATION_MS) {
+      holdTriggered = true;
+      cancelHold();
+      send({ t: "shutdown" }, true);
+      isShutdown = true;
+      clearTimeout(reconnectTimer);
+      clearInterval(heartbeatTimer);
+      statusDot.className = "led off";
+      statusText.textContent = "ENCERRADO";
+      shutdownScreen.classList.remove("hidden");
+      return;
+    }
+    holdRAF = requestAnimationFrame(tickHold);
+  }
+
+  powerBtn.addEventListener("pointerdown", (e) => {
+    if (isShutdown) return;
+    e.preventDefault();
+    holdingNow = true;
+    holdTriggered = false;
+    holdStart = performance.now();
+    holdRAF = requestAnimationFrame(tickHold);
   });
 
-  // Quick Keyboard & Media drawer
+  function endPowerPress() {
+    if (!holdingNow) return;
+    const elapsed = performance.now() - holdStart;
+    cancelHold();
+    if (!holdTriggered && elapsed < HOLD_SHOW_DELAY_MS) {
+      setLocked(!isLocked);
+    }
+  }
+
+  powerBtn.addEventListener("pointerup", endPowerPress);
+  powerBtn.addEventListener("pointercancel", cancelHold);
+  powerBtn.addEventListener("pointerleave", () => {
+    if (holdingNow) cancelHold();
+  });
+
+  // Bottom navigation: Controle | Slides
+  navItems.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (isLocked || isShutdown) return;
+      const target = btn.dataset.view;
+      navItems.forEach((b) => {
+        const active = b.dataset.view === target;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      viewHome.classList.toggle("active", target === "home");
+      viewSlides.classList.toggle("active", target === "slides");
+    });
+  });
+
+  // Quick Keyboard, Links & System drawer
+  const textForm = document.getElementById("textForm");
+  const textInput = document.getElementById("textInput");
+  const btnOpenLink = document.getElementById("btnOpenLink");
+
   btnToggleKbd.addEventListener("click", () => {
+    if (isLocked || isShutdown) return;
     kbdBackdrop.classList.remove("hidden");
-    document.getElementById("textInput").focus();
+    textInput.focus();
   });
-  btnCloseKbd.addEventListener("click", () => {
-    kbdBackdrop.classList.add("hidden");
-  });
+  btnCloseKbd.addEventListener("click", () => kbdBackdrop.classList.add("hidden"));
   kbdBackdrop.addEventListener("click", (e) => {
     if (e.target === kbdBackdrop) kbdBackdrop.classList.add("hidden");
+  });
+
+  textForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const val = textInput.value;
+    if (val) {
+      send({ t: "txt", v: val });
+      textInput.value = "";
+    }
+  });
+
+  btnOpenLink.addEventListener("click", () => {
+    const val = textInput.value.trim();
+    if (val) {
+      send({ t: "url", v: val });
+      textInput.value = "";
+    }
   });
 
   // D-Pad directional buttons with hold-to-repeat support
@@ -130,6 +260,7 @@
     let repeatInterval = null;
 
     const startRepeat = (e) => {
+      if (isLocked || isShutdown) return;
       e.preventDefault();
       btn.classList.add("pressed");
       send({ t: "k", a: key });
@@ -168,87 +299,9 @@
     });
   });
 
-  // Presentation Timer with silent vibration alerts
-  const presets = [5, 10, 15, 20, 30];
-  let presetIdx = 2; // 15m
-  let remainingSec = presets[presetIdx] * 60;
-  let timerInterval = null;
-  let alerted5m = false;
-  let alerted1m = false;
-
-  const timerDisplay = document.getElementById("timerDisplay");
-  const timerToggle = document.getElementById("timerToggle");
-  const timerReset = document.getElementById("timerReset");
-  const timerPreset = document.getElementById("timerPreset");
-
-  function renderTimer() {
-    const m = Math.floor(Math.max(0, remainingSec) / 60);
-    const s = Math.max(0, remainingSec) % 60;
-    timerDisplay.textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-    timerDisplay.className = "timer-display";
-    if (remainingSec === 0) timerDisplay.classList.add("done");
-    else if (remainingSec <= 60) timerDisplay.classList.add("warn");
-  }
-
-  function resetTimer() {
-    clearInterval(timerInterval);
-    timerInterval = null;
-    timerToggle.textContent = "Iniciar";
-    remainingSec = presets[presetIdx] * 60;
-    alerted5m = false;
-    alerted1m = false;
-    renderTimer();
-  }
-
-  timerToggle.addEventListener("click", () => {
-    if (timerInterval) {
-      clearInterval(timerInterval);
-      timerInterval = null;
-      timerToggle.textContent = "Iniciar";
-      return;
-    }
-    timerToggle.textContent = "Pausar";
-    timerInterval = setInterval(() => {
-      if (remainingSec > 0) {
-        remainingSec--;
-        renderTimer();
-        if (remainingSec === 300 && !alerted5m) {
-          alerted5m = true;
-          vibrate([120, 80, 120]);
-        } else if (remainingSec === 60 && !alerted1m) {
-          alerted1m = true;
-          vibrate([200, 100, 200, 100, 200]);
-        } else if (remainingSec === 0) {
-          vibrate([400, 150, 400]);
-          clearInterval(timerInterval);
-          timerInterval = null;
-          timerToggle.textContent = "Iniciar";
-        }
-      }
-    }, 1000);
-  });
-
-  timerReset.addEventListener("click", resetTimer);
-  timerPreset.addEventListener("click", () => {
-    presetIdx = (presetIdx + 1) % presets.length;
-    timerPreset.textContent = presets[presetIdx] + "m";
-    resetTimer();
-  });
-
-  // Notes drawer
-  const notesToggle = document.getElementById("notesToggle");
-  const notesDrawer = document.getElementById("notesDrawer");
-  const notesArea = document.getElementById("notesArea");
-  notesArea.value = localStorage.getItem("ctrlqr_notes") || "";
-  notesArea.addEventListener("input", () => {
-    localStorage.setItem("ctrlqr_notes", notesArea.value);
-  });
-  notesToggle.addEventListener("click", () => {
-    notesDrawer.classList.toggle("hidden");
-  });
-
-  // Trackpad with 60Hz requestAnimationFrame batching
+  // Trackpad with 60Hz batching + Double-tap Drag Lock
   const pad = document.getElementById("touchpad");
+  const padWatermark = document.getElementById("padWatermark");
   const sensSlider = document.getElementById("sensSlider");
   let pendingDX = 0;
   let pendingDY = 0;
@@ -258,8 +311,10 @@
   let lastX = 0;
   let lastY = 0;
   let startTime = 0;
+  let lastTapTime = 0;
   let movedDist = 0;
   let maxTouches = 0;
+  let isDragging = false;
 
   function flushMotion() {
     rafScheduled = false;
@@ -285,19 +340,30 @@
   }
 
   pad.addEventListener("touchstart", (e) => {
+    if (isLocked || isShutdown) return;
     e.preventDefault();
     maxTouches = Math.max(maxTouches, e.touches.length);
     if (e.touches.length === 1) {
-      startTime = Date.now();
+      const now = Date.now();
+      startTime = now;
       movedDist = 0;
       lastX = e.touches[0].clientX;
       lastY = e.touches[0].clientY;
+
+      // Double-tap-and-hold initiates Drag Lock
+      if (now - lastTapTime < 260) {
+        isDragging = true;
+        pad.classList.add("dragging");
+        padWatermark.textContent = "ARRASTANDO";
+        send({ t: "md", b: "left" });
+      }
     } else if (e.touches.length === 2) {
       lastY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
     }
   }, { passive: false });
 
   pad.addEventListener("touchmove", (e) => {
+    if (isLocked || isShutdown) return;
     e.preventDefault();
     const sens = parseFloat(sensSlider.value) || 1.8;
     if (e.touches.length === 1 && maxTouches === 1) {
@@ -311,7 +377,7 @@
       pendingDX += dx;
       pendingDY += dy;
       scheduleFlush();
-    } else if (e.touches.length === 2) {
+    } else if (e.touches.length === 2 && !isDragging) {
       const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
       const dy = (midY - lastY) * 3.5;
       lastY = midY;
@@ -324,10 +390,22 @@
   pad.addEventListener("touchend", (e) => {
     e.preventDefault();
     if (e.touches.length === 0) {
-      const dt = Date.now() - startTime;
-      if (dt < 230 && movedDist < 14) {
-        if (maxTouches === 1) send({ t: "c", b: "left" });
-        else if (maxTouches === 2) send({ t: "c", b: "right" });
+      if (isDragging) {
+        isDragging = false;
+        pad.classList.remove("dragging");
+        padWatermark.textContent = "TRACKPAD";
+        send({ t: "mu", b: "left" });
+        lastTapTime = 0;
+      } else {
+        const dt = Date.now() - startTime;
+        if (dt < 230 && movedDist < 14) {
+          if (maxTouches === 1) {
+            send({ t: "c", b: "left" });
+            lastTapTime = Date.now();
+          } else if (maxTouches === 2) {
+            send({ t: "c", b: "right" });
+          }
+        }
       }
       maxTouches = 0;
     }
@@ -338,18 +416,6 @@
   });
   document.getElementById("btnRightClick").addEventListener("click", () => {
     send({ t: "c", b: "right" });
-  });
-
-  // Keyboard form
-  const textForm = document.getElementById("textForm");
-  const textInput = document.getElementById("textInput");
-  textForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const val = textInput.value;
-    if (val) {
-      send({ t: "txt", v: val });
-      textInput.value = "";
-    }
   });
 
   connect();

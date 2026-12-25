@@ -8,6 +8,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os/exec"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +24,7 @@ const (
 	sessionCookieName = "ctrlqr_session"
 	maxWSMessageBytes = 1024 // 1 KB max payload per WebSocket message
 	maxTextChars      = 200
+	maxURLChars       = 800
 )
 
 type WiFiInfo struct {
@@ -45,24 +49,26 @@ type Ack struct {
 }
 
 type Server struct {
-	guard    *security.Guard
-	webFS    fs.FS
-	localIP  string
-	port     int
-	wifi     WiFiInfo
-	upgrader websocket.Upgrader
+	guard      *security.Guard
+	webFS      fs.FS
+	localIP    string
+	port       int
+	wifi       WiFiInfo
+	onShutdown func()
+	upgrader   websocket.Upgrader
 
 	wsMu     sync.Mutex
 	activeWS *websocket.Conn
 }
 
-func New(guard *security.Guard, webFS fs.FS, localIP string, port int, wifi WiFiInfo) *Server {
+func New(guard *security.Guard, webFS fs.FS, localIP string, port int, wifi WiFiInfo, onShutdown func()) *Server {
 	s := &Server{
-		guard:   guard,
-		webFS:   webFS,
-		localIP: localIP,
-		port:    port,
-		wifi:    wifi,
+		guard:      guard,
+		webFS:      webFS,
+		localIP:    localIP,
+		port:       port,
+		wifi:       wifi,
+		onShutdown: onShutdown,
 	}
 	s.upgrader = websocket.Upgrader{
 		ReadBufferSize:  1024,
@@ -78,6 +84,29 @@ func (s *Server) PairURL() string {
 
 func (s *Server) SetupURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/setup", s.port)
+}
+
+func (s *Server) ResetSession() error {
+	if _, err := s.guard.ResetSession(); err != nil {
+		return err
+	}
+	s.wsMu.Lock()
+	if s.activeWS != nil {
+		_ = s.activeWS.Close()
+		s.activeWS = nil
+	}
+	s.wsMu.Unlock()
+	log.Printf("[CtrlQR] Sessao resetada. Novo link: %s", s.PairURL())
+	return nil
+}
+
+func (s *Server) triggerShutdown() {
+	if s.onShutdown != nil {
+		go func() {
+			time.Sleep(120 * time.Millisecond)
+			s.onShutdown()
+		}()
+	}
 }
 
 func (s *Server) checkOrigin(r *http.Request) bool {
@@ -99,6 +128,7 @@ func (s *Server) HTTPServer() *http.Server {
 	mux.HandleFunc("/api/qr.png", s.onlyLoopback(s.handleQRPNG))
 	mux.HandleFunc("/api/wifi-qr.png", s.onlyLoopback(s.handleWiFiQRPNG))
 	mux.HandleFunc("/api/reset", s.onlyLoopback(s.handleReset))
+	mux.HandleFunc("/api/shutdown", s.onlyLoopback(s.handleShutdown))
 
 	mux.HandleFunc("/ws", s.withGuard(s.handleWS))
 	mux.HandleFunc("/style.css", s.withGuard(s.handleAsset("style.css", "text/css; charset=utf-8")))
@@ -206,19 +236,21 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if _, err := s.guard.ResetSession(); err != nil {
+	if err := s.ResetSession(); err != nil {
 		http.Error(w, "Reset failed", http.StatusInternalServerError)
 		return
 	}
-	s.wsMu.Lock()
-	if s.activeWS != nil {
-		_ = s.activeWS.Close()
-		s.activeWS = nil
-	}
-	s.wsMu.Unlock()
-
-	log.Printf("[CtrlQR] Sessao resetada. Novo link: %s", s.PairURL())
 	s.handleStatus(w, r)
+}
+
+func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write([]byte(`{"ok":true}`))
+	s.triggerShutdown()
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -322,6 +354,12 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
+		if cmd.Type == "shutdown" {
+			_ = conn.WriteJSON(Ack{Type: "ack", Action: "shutdown"})
+			s.triggerShutdown()
+			return
+		}
+
 		ackAction := s.dispatch(cmd)
 		if cmd.Type == "ping" {
 			_ = conn.WriteJSON(Ack{Type: "pong"})
@@ -341,6 +379,12 @@ func (s *Server) dispatch(cmd Command) string {
 	case "c":
 		input.ClickMouse(cmd.Button)
 		return "click_" + cmd.Button
+	case "md":
+		input.MouseDown(cmd.Button)
+		return "drag_start"
+	case "mu":
+		input.MouseUp(cmd.Button)
+		return ""
 	case "s":
 		dy := clamp(cmd.DY, -600, 600)
 		input.ScrollMouse(dy)
@@ -356,9 +400,38 @@ func (s *Server) dispatch(cmd Command) string {
 			return "txt"
 		}
 		return ""
+	case "url":
+		if openSafeURL(cmd.Value) {
+			return "url"
+		}
+		return ""
 	default:
 		return ""
 	}
+}
+
+func openSafeURL(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > maxURLChars {
+		return false
+	}
+	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return false
+	}
+	safe := u.String()
+	switch runtime.GOOS {
+	case "windows":
+		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", safe).Start()
+	case "darwin":
+		_ = exec.Command("open", safe).Start()
+	default:
+		_ = exec.Command("xdg-open", safe).Start()
+	}
+	return true
 }
 
 func executeAction(action string) bool {
@@ -368,18 +441,6 @@ func executeAction(action string) bool {
 		input.KeyTap(input.VKRight)
 	case "slide_prev":
 		input.KeyTap(input.VKLeft)
-	case "slide_start":
-		input.KeyTap(input.VKF5)
-	case "slide_start_cur":
-		input.KeyCombo(input.VKShift, input.VKF5)
-	case "slide_esc":
-		input.KeyTap(input.VKEscape)
-	case "slide_black":
-		input.KeyTap(input.VKB)
-	case "slide_white":
-		input.KeyTap(input.VKW)
-	case "slide_laser":
-		input.KeyCombo(input.VKControl, input.VKL)
 
 	// Media
 	case "media_play":
@@ -398,6 +459,14 @@ func executeAction(action string) bool {
 		input.KeyTap(input.VKF)
 	case "alt_tab":
 		input.KeyCombo(input.VKMenu, input.VKTab)
+
+	// System / Stage shortcuts
+	case "win_p":
+		input.KeyCombo(input.VKLWin, input.VKP)
+	case "win_d":
+		input.KeyCombo(input.VKLWin, input.VKD)
+	case "win_l":
+		input.LockWorkStation()
 
 	// D-Pad & Keyboard
 	case "enter":

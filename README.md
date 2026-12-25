@@ -22,10 +22,10 @@ O **CtrlQR** é um aplicativo portátil que você executa no computador sem prec
 ## Como compilar e executar (Windows)
 
 ```powershell
-# Compilar o executável portátil único (sem CGO)
-go build -ldflags="-s -w" -o ctrlqr.exe ./cmd/ctrlqr
+# Compilar o executável portátil único sem janela de terminal (System Tray)
+go build -ldflags="-s -w -H=windowsgui" -o ctrlqr.exe ./cmd/ctrlqr
 
-# Executar (gera QR Code no terminal e abre o painel local no navegador)
+# Executar (roda silencioso na bandeja do Windows e abre o painel local com QR Codes)
 .\ctrlqr.exe
 ```
 
@@ -33,6 +33,7 @@ Opções disponíveis:
 - `-lan` — força o modo mesma rede (LAN) em vez de criar a rede Wi-Fi Direct no PC.
 - `-port 8080` — define uma porta fixa (padrão: `0`, porta aleatória a cada execução).
 - `-no-browser` — não abre a janela local dos QR Codes no navegador.
+- `-no-tray` — desativa o ícone na bandeja do Windows.
 
 ## Documentação
 
@@ -41,4 +42,4 @@ Opções disponíveis:
 
 ## Status
 
-🚀 **v0.0.4** — Visual industrial monocromático (preto fosco, cinza e branco suave com ícones SVG minimalistas), Modo **Wi-Fi Direct / SoftAP** automático no Windows, tela principal com **Direcional (D-Pad)** + **Trackpad** e modo **Passador de Slides**.
+🚀 **v0.0.5** — Executável portátil silencioso na **Bandeja do Windows (System Tray)**, **Wi-Fi Direct / SoftAP**, visual fosco monocromático com barra inferior (`Controle` | `Slides`), **Botão de Power** (congelar / encerrar em 10s), **Abrir Link no PC**, atalhos `Win+P`/`Win+D`/`Win+L` e **Drag Lock** no trackpad.
