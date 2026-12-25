@@ -4,6 +4,15 @@ Todas as mudanças relevantes do **CtrlQR** serão registradas neste arquivo.
 
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.0.4] - 2026-12-25
+
+### Alterado
+- **Reestilização visual completa (Preto fosco, cinza neutro e branco suave):**
+  - Removidos brilhos neon, gradientes azulados e emojis Unicode; substituídos por uma estética industrial monocromática inspirada em hardware físico (`#0a0a0b`, `#121214`, `#18181b`, `#202024`, texto `#d6d6da`).
+  - Todos os ícones (Direcional, Play/Pause, Volume, Teclado, Slides) redesenhados em SVG minimalista próprio.
+  - Trackpad com acabamento rebaixado e textura sutil de micro-pontos; teclas com relevo fosco discreto e tipografia monoespaçada para indicadores técnicos.
+  - Painel local do PC (`/setup`) reestilizado na mesma identidade monocromática limpa com passos numerados (`01` / `02`).
+
 ## [0.0.3] - 2026-12-25
 
 ### Adicionado

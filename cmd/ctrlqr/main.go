@@ -21,7 +21,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 )
 
-const version = "0.0.3"
+const version = "0.0.4"
 
 func main() {
 	portFlag := flag.Int("port", 0, "Porta TCP (0 = porta aleatoria)")

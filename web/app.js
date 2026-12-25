@@ -7,6 +7,7 @@
   const statusText = document.getElementById("statusText");
   const wakeBtn = document.getElementById("wakeBtn");
   const btnToggleSlides = document.getElementById("btnToggleSlides");
+  const modeBtnLabel = document.getElementById("modeBtnLabel");
   const viewHome = document.getElementById("view-home");
   const viewSlides = document.getElementById("view-slides");
   const btnToggleKbd = document.getElementById("btnToggleKbd");
@@ -20,7 +21,7 @@
   let inSlidesMode = false;
 
   function setStatus(state, text) {
-    statusDot.className = "dot " + state;
+    statusDot.className = "led " + state;
     statusText.textContent = text;
   }
 
@@ -106,7 +107,8 @@
     inSlidesMode = !inSlidesMode;
     viewHome.classList.toggle("active", !inSlidesMode);
     viewSlides.classList.toggle("active", inSlidesMode);
-    btnToggleSlides.textContent = inSlidesMode ? "← Controle" : "Slides";
+    btnToggleSlides.classList.toggle("active", inSlidesMode);
+    modeBtnLabel.textContent = inSlidesMode ? "Controle" : "Slides";
   });
 
   // Quick Keyboard & Media drawer

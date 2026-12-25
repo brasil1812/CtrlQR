@@ -41,4 +41,4 @@ Opções disponíveis:
 
 ## Status
 
-🚀 **v0.0.3** — Modo **Wi-Fi Direct / SoftAP** automático no Windows (sem roteador, sem mesma rede Wi-Fi e com bind exclusivo na interface isolada) + nova tela principal com **Direcional (D-Pad)**, **Trackpad** embaixo e botão dedicado para o **Passador de Slides**.
+🚀 **v0.0.4** — Visual industrial monocromático (preto fosco, cinza e branco suave com ícones SVG minimalistas), Modo **Wi-Fi Direct / SoftAP** automático no Windows, tela principal com **Direcional (D-Pad)** + **Trackpad** e modo **Passador de Slides**.
