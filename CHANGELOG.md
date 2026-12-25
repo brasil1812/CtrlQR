@@ -4,7 +4,7 @@ Todas as mudanças relevantes do **CtrlQR** serão registradas neste arquivo.
 
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
-## [0.0.10] - 2026-12-25
+## [0.1.0] - 2026-12-25
 
 ### Alterado
 - **Atualização da logo oficial (`Images/Logo_CrtlQR.png`):** regenerados `web/logo.png` (256x256), `web/icon.ico` (16/32/48/256px) e `cmd/ctrlqr/rsrc_windows_amd64.syso` com a nova logo QR pixel-art "Ctrl QR" no executável, na bandeja do Windows, na janela do PC e no controle mobile.

@@ -42,4 +42,4 @@ Opções disponíveis:
 
 ## Status
 
-🚀 **v0.0.10** — Nova logo oficial "Ctrl QR" embutida no `ctrlqr.exe`, bandeja, janela do PC e controle mobile + auditoria completa de segurança/estabilidade, Wi-Fi Direct isolado, Trackpad binário 5B e Botão Power.
+🚀 **v0.1.0** — Nova logo oficial "Ctrl QR" embutida no `ctrlqr.exe`, bandeja, janela do PC e controle mobile + auditoria completa de segurança/estabilidade, Wi-Fi Direct isolado, Trackpad binário 5B e Botão Power.

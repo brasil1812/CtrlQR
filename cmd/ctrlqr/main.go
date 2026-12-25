@@ -23,7 +23,7 @@ import (
 	"github.com/brasil1812/CtrlQR/web"
 )
 
-const version = "0.0.10"
+const version = "0.1.0"
 
 func main() {
 	portFlag := flag.Int("port", 0, "Porta TCP (0 = porta aleatoria)")
