@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CtrlQR — Painel Local</title>
+  <title>CtrlQR</title>
   <style>
     :root {
-      --bg: #0a0a0b;
+      --bg: #0b0b0c;
       --matte: #121214;
       --surface: #18181b;
       --key: #202024;
@@ -21,26 +21,28 @@
       --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
       --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
-    * { box-sizing: border-box; }
-    body {
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
       margin: 0;
-      min-height: 100vh;
+      padding: 0;
+      width: 100%;
+      height: 100%;
       background: var(--bg);
       color: var(--text);
       font-family: var(--sans);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
       -webkit-font-smoothing: antialiased;
     }
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
     .shell {
+      flex: 1;
       width: 100%;
-      max-width: 740px;
-      background: var(--matte);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
     }
     .header {
       display: flex;
@@ -48,26 +50,26 @@
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 12px;
-      padding-bottom: 18px;
+      padding: 16px 22px;
+      background: var(--matte);
       border-bottom: 1px solid var(--border);
-      margin-bottom: 22px;
     }
     .title-wrap {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 3px;
     }
     h1 {
       margin: 0;
       font-family: var(--mono);
-      font-size: 18px;
+      font-size: 15px;
       letter-spacing: 0.16em;
       color: var(--text-strong);
     }
     .sub {
       margin: 0;
       color: var(--muted);
-      font-size: 13px;
+      font-size: 12px;
     }
     .badges {
       display: flex;
@@ -96,21 +98,29 @@
     }
     .led.ok { background: var(--led-ok); }
     .led.off { background: var(--led-err); }
+
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 20px 22px;
+    }
+
     .steps {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 16px;
-      margin-bottom: 20px;
     }
     .step-card {
-      background: var(--bg);
+      background: var(--matte);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 18px;
+      padding: 16px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 12px;
+      gap: 11px;
       text-align: center;
     }
     .step-head {
@@ -119,7 +129,7 @@
       align-items: center;
       justify-content: space-between;
       border-bottom: 1px solid var(--border);
-      padding-bottom: 10px;
+      padding-bottom: 9px;
     }
     .step-num {
       font-family: var(--mono);
@@ -140,36 +150,39 @@
     }
     .qr-wrap {
       background: #ececef;
-      padding: 12px;
+      padding: 10px;
       border-radius: 10px;
       display: inline-block;
     }
     .qr-wrap img {
       display: block;
-      width: 210px;
-      height: 210px;
+      width: 196px;
+      height: 196px;
     }
     .meta-box {
       width: 100%;
-      background: var(--matte);
+      background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 9px 10px;
+      padding: 8px 10px;
       font-family: var(--mono);
       font-size: 11px;
       color: var(--muted);
       word-break: break-all;
       line-height: 1.5;
+      user-select: text;
     }
     .meta-box strong { color: var(--text-strong); font-weight: 600; }
     .hidden { display: none !important; }
+
     .footer {
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 12px;
-      padding-top: 16px;
+      padding: 14px 22px;
+      background: var(--matte);
       border-top: 1px solid var(--border);
     }
     .tip {
@@ -177,20 +190,18 @@
       font-family: var(--mono);
       font-size: 11px;
       color: var(--muted);
-      line-height: 1.5;
     }
     .actions {
       display: flex;
       align-items: center;
       gap: 8px;
-      flex-wrap: wrap;
     }
     button {
       background: var(--key);
       color: var(--text-strong);
       border: 1px solid var(--border-strong);
       border-radius: 8px;
-      padding: 9px 14px;
+      padding: 8px 13px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
@@ -205,17 +216,6 @@
       background: #2a1818;
       border-color: var(--led-err);
     }
-    .stopped-note {
-      margin-top: 14px;
-      padding: 12px;
-      border-radius: 8px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--muted);
-      text-align: center;
-    }
   </style>
 </head>
 <body>
@@ -223,7 +223,7 @@
     <div class="header">
       <div class="title-wrap">
         <h1>CTRLQR</h1>
-        <p class="sub">Rodando silencioso na bandeja do Windows &mdash; pode fechar esta aba se quiser</p>
+        <p class="sub">Ao fechar esta janela, o app continua ativo na bandeja do Windows</p>
       </div>
       <div class="badges">
         <div class="badge" id="modeBadge">CARREGANDO</div>
@@ -234,29 +234,31 @@
       </div>
     </div>
 
-    <div class="steps" id="stepsGrid">
-      <div class="step-card hidden" id="wifiStep">
-        <div class="step-head">
-          <span class="step-num">01</span>
-          <span class="step-title">Conectar no Wi-Fi do PC</span>
+    <div class="main">
+      <div class="steps">
+        <div class="step-card hidden" id="wifiStep">
+          <div class="step-head">
+            <span class="step-num">01</span>
+            <span class="step-title">Conectar no Wi-Fi do PC</span>
+          </div>
+          <p class="step-desc">Escaneie com a câmera para entrar na rede direta temporária</p>
+          <div class="qr-wrap">
+            <img id="wifiQrImg" src="/api/wifi-qr.png" alt="QR Code Wi-Fi Direct">
+          </div>
+          <div class="meta-box" id="wifiMeta">Rede: ...</div>
         </div>
-        <p class="step-desc">Escaneie com a câmera para entrar na rede direta temporária</p>
-        <div class="qr-wrap">
-          <img id="wifiQrImg" src="/api/wifi-qr.png" alt="QR Code Wi-Fi Direct">
-        </div>
-        <div class="meta-box" id="wifiMeta">Rede: ...</div>
-      </div>
 
-      <div class="step-card">
-        <div class="step-head">
-          <span class="step-num" id="ctrlStepNum">01</span>
-          <span class="step-title" id="ctrlStepTitle">Abrir Controle Remoto</span>
+        <div class="step-card">
+          <div class="step-head">
+            <span class="step-num" id="ctrlStepNum">01</span>
+            <span class="step-title" id="ctrlStepTitle">Abrir Controle Remoto</span>
+          </div>
+          <p class="step-desc">Escaneie para abrir o Direcional, Trackpad e Passador de Slides</p>
+          <div class="qr-wrap">
+            <img id="qrImg" src="/api/qr.png" alt="QR Code CtrlQR">
+          </div>
+          <div class="meta-box"><strong id="urlBox">Carregando...</strong></div>
         </div>
-        <p class="step-desc">Escaneie para abrir o Direcional, Trackpad e Passador de Slides</p>
-        <div class="qr-wrap">
-          <img id="qrImg" src="/api/qr.png" alt="QR Code CtrlQR">
-        </div>
-        <div class="meta-box"><strong id="urlBox">Carregando...</strong></div>
       </div>
     </div>
 
@@ -266,10 +268,6 @@
         <button id="resetBtn">Desconectar / Novo QR</button>
         <button class="danger" id="shutdownBtn">Encerrar CtrlQR</button>
       </div>
-    </div>
-
-    <div class="stopped-note hidden" id="stoppedNote">
-      CtrlQR encerrado com segurança. Pode fechar esta aba.
     </div>
   </div>
 
@@ -285,7 +283,6 @@
     const qrImg = document.getElementById("qrImg");
     const resetBtn = document.getElementById("resetBtn");
     const shutdownBtn = document.getElementById("shutdownBtn");
-    const stoppedNote = document.getElementById("stoppedNote");
 
     let pollTimer = null;
 
@@ -295,7 +292,7 @@
       statusLabel.textContent = "Encerrado";
       resetBtn.disabled = true;
       shutdownBtn.disabled = true;
-      stoppedNote.classList.remove("hidden");
+      setTimeout(() => window.close(), 150);
     }
 
     async function refreshStatus() {

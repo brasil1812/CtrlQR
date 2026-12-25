@@ -32,7 +32,7 @@ go build -ldflags="-s -w -H=windowsgui" -o ctrlqr.exe ./cmd/ctrlqr
 Opções disponíveis:
 - `-lan` — força o modo mesma rede (LAN) em vez de criar a rede Wi-Fi Direct no PC.
 - `-port 8080` — define uma porta fixa (padrão: `0`, porta aleatória a cada execução).
-- `-no-browser` — não abre a janela local dos QR Codes no navegador.
+- `-no-window` — inicia silencioso direto na bandeja sem abrir a janela inicial.
 - `-no-tray` — desativa o ícone na bandeja do Windows.
 
 ## Documentação
@@ -42,4 +42,4 @@ Opções disponíveis:
 
 ## Status
 
-🚀 **v0.0.5** — Executável portátil silencioso na **Bandeja do Windows (System Tray)**, **Wi-Fi Direct / SoftAP**, visual fosco monocromático com barra inferior (`Controle` | `Slides`), **Botão de Power** (congelar / encerrar em 10s), **Abrir Link no PC**, atalhos `Win+P`/`Win+D`/`Win+L` e **Drag Lock** no trackpad.
+🚀 **v0.0.6** — Janela própria limpa de aplicativo (sem abas nem barra de endereço) + **Bandeja do Windows (System Tray)**, **Wi-Fi Direct / SoftAP**, visual fosco monocromático, **Botão de Power** (congelar / encerrar em 10s), **Abrir Link no PC**, atalhos `Win+P`/`Win+D`/`Win+L` e **Drag Lock** no trackpad.

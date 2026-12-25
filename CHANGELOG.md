@@ -4,6 +4,13 @@ Todas as mudanças relevantes do **CtrlQR** serão registradas neste arquivo.
 
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o versionamento segue [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.0.6] - 2026-12-25
+
+### Alterado
+- **Janela própria de aplicativo (`internal/appwin`):** o `ctrlqr.exe` agora abre uma janela limpa e independente (`780x620`, sem abas e sem barra de endereço) usando um perfil temporário isolado que é limpo automaticamente ao encerrar — não abre mais abas no navegador do usuário.
+- **Layout edge-to-edge no painel do PC (`web/setup.html`):** ajustado para preencher a janela própria de ponta a ponta; ao fechar a janela o app continua ativo na bandeja do Windows, e ao clicar em **Encerrar CtrlQR** (no PC ou no celular) a janela fecha automaticamente.
+- Flag `-no-browser` substituída por `-no-window` (para iniciar 100% silencioso direto na bandeja).
+
 ## [0.0.5] - 2026-12-25
 
 ### Adicionado

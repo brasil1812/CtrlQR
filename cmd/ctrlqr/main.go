@@ -7,13 +7,12 @@ import (
 	"log"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
-	"runtime"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/brasil1812/CtrlQR/internal/appwin"
 	"github.com/brasil1812/CtrlQR/internal/hotspot"
 	"github.com/brasil1812/CtrlQR/internal/netutil"
 	"github.com/brasil1812/CtrlQR/internal/security"
@@ -22,12 +21,12 @@ import (
 	"github.com/brasil1812/CtrlQR/web"
 )
 
-const version = "0.0.5"
+const version = "0.0.6"
 
 func main() {
 	portFlag := flag.Int("port", 0, "Porta TCP (0 = porta aleatoria)")
 	lanMode := flag.Bool("lan", false, "Usar a rede Wi-Fi/LAN atual em vez de criar rede Wi-Fi Direct")
-	noBrowser := flag.Bool("no-browser", false, "Nao abrir a tela de QR Code no navegador local")
+	noWindow := flag.Bool("no-window", false, "Iniciar apenas na bandeja sem abrir a janela inicial")
 	noTray := flag.Bool("no-tray", false, "Desativar icone na bandeja do sistema")
 	flag.Parse()
 
@@ -78,6 +77,8 @@ func main() {
 
 	srv := server.New(guard, web.Assets, bindIP, actualPort, wifiInfo, requestShutdown)
 	httpSrv := srv.HTTPServer()
+	win := appwin.New(srv.SetupURL())
+	defer win.Cleanup()
 
 	for _, ln := range listeners {
 		go func(l net.Listener) {
@@ -92,7 +93,7 @@ func main() {
 		tooltip := fmt.Sprintf("CtrlQR v%s — Controle Remoto Local", version)
 		trayIcon = tray.Start(tooltip, tray.Callbacks{
 			OnOpen: func() {
-				openBrowser(srv.SetupURL())
+				win.Open()
 			},
 			OnReset: func() {
 				_ = srv.ResetSession()
@@ -101,8 +102,8 @@ func main() {
 		})
 	}
 
-	if !*noBrowser {
-		openBrowser(srv.SetupURL())
+	if !*noWindow {
+		win.Open()
 	}
 
 	sigCh := make(chan os.Signal, 1)
@@ -121,16 +122,5 @@ func main() {
 	}
 	if trayIcon != nil {
 		trayIcon.Quit()
-	}
-}
-
-func openBrowser(url string) {
-	switch runtime.GOOS {
-	case "windows":
-		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-	case "darwin":
-		_ = exec.Command("open", url).Start()
-	default:
-		_ = exec.Command("xdg-open", url).Start()
 	}
 }
